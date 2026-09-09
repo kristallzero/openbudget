@@ -1,0 +1,1261 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "OpenBudget API",
+    "version": "0.1.0-dev",
+    "description": "Authoritative OpenBudget API contract. Health endpoints are implemented; versioned product endpoints describe agreed 0.1.0 behaviour and are planned.",
+    "license": {
+      "name": "AGPL-3.0-or-later",
+      "identifier": "AGPL-3.0-or-later"
+    }
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "Version 1 product API"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Health"
+    },
+    {
+      "name": "Authentication"
+    },
+    {
+      "name": "Account"
+    },
+    {
+      "name": "Categories"
+    },
+    {
+      "name": "Records"
+    },
+    {
+      "name": "Analytics"
+    }
+  ],
+  "paths": {
+    "/health/live": {
+      "servers": [
+        {
+          "url": "/",
+          "description": "Operational endpoints are not versioned."
+        }
+      ],
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "operationId": "getLiveness",
+        "summary": "Liveness probe",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Live"
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "servers": [
+        {
+          "url": "/",
+          "description": "Operational endpoints are not versioned."
+        }
+      ],
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "operationId": "getReadiness",
+        "summary": "Readiness probe",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Ready"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/auth/register": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "register",
+        "summary": "Register an account",
+        "x-implementation-status": "planned",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/Register"
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/Token"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "login",
+        "summary": "Log in",
+        "description": "Sets a secure HTTP-only refresh-token cookie.",
+        "x-implementation-status": "planned",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/Login"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Token"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/auth/refresh": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "refresh",
+        "summary": "Rotate a refresh token",
+        "description": "Invalidates the old refresh token and issues a new access token.",
+        "x-implementation-status": "planned",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Token"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "logout",
+        "summary": "Log out the current session",
+        "x-implementation-status": "planned",
+        "responses": {
+          "204": {
+            "description": "Current session invalidated."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/account": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "getAccount",
+        "summary": "Get the current account",
+        "x-implementation-status": "planned",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Account"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "updateAccount",
+        "summary": "Update email or password",
+        "x-implementation-status": "planned",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/UpdateAccount"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Account"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/categories": {
+      "get": {
+        "tags": [
+          "Categories"
+        ],
+        "operationId": "listCategories",
+        "summary": "List the alphabetically ordered category tree",
+        "description": "record_type is required and omitted from category responses.",
+        "x-implementation-status": "planned",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RecordType"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CategoryTree"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Categories"
+        ],
+        "operationId": "createCategory",
+        "summary": "Create a category",
+        "x-implementation-status": "planned",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/CreateCategory"
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/Category"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/categories/{category_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CategoryID"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Categories"
+        ],
+        "operationId": "getCategory",
+        "summary": "Get a category",
+        "x-implementation-status": "planned",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Category"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Categories"
+        ],
+        "operationId": "updateCategory",
+        "summary": "Update category name or parent",
+        "description": "Category type is immutable.",
+        "x-implementation-status": "planned",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/UpdateCategory"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Category"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Categories"
+        ],
+        "operationId": "deleteCategory",
+        "summary": "Delete a category",
+        "x-implementation-status": "planned",
+        "responses": {
+          "204": {
+            "description": "Category deleted."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/records": {
+      "get": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "listRecords",
+        "summary": "List records",
+        "description": "record_type is required; responses omit redundant record_type.",
+        "x-implementation-status": "planned",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RecordType"
+          },
+          {
+            "$ref": "#/components/parameters/DateFrom"
+          },
+          {
+            "$ref": "#/components/parameters/DateTo"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedTo"
+          },
+          {
+            "$ref": "#/components/parameters/AmountMin"
+          },
+          {
+            "$ref": "#/components/parameters/AmountMax"
+          },
+          {
+            "$ref": "#/components/parameters/CategoryFilter"
+          },
+          {
+            "$ref": "#/components/parameters/DescriptionFilter"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RecordsPage"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "createRecord",
+        "summary": "Create a record",
+        "description": "Type is inferred from the selected immutable category.",
+        "x-implementation-status": "planned",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/CreateRecord"
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/Record"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/records/{record_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/RecordID"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "getRecord",
+        "summary": "Get a record with its category",
+        "x-implementation-status": "planned",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Record"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "updateRecord",
+        "summary": "Update a record",
+        "description": "Record type is not independently mutable.",
+        "x-implementation-status": "planned",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/UpdateRecord"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Record"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "deleteRecord",
+        "summary": "Delete a record",
+        "x-implementation-status": "planned",
+        "responses": {
+          "204": {
+            "description": "Record deleted."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/analytics/category-breakdown": {
+      "get": {
+        "tags": [
+          "Analytics"
+        ],
+        "operationId": "getCategoryBreakdown",
+        "summary": "Get pie-chart category-breakdown data",
+        "description": "Descendants roll into direct children of root_category_id; records attached to that root form its own slice.",
+        "x-implementation-status": "planned",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DateFrom"
+          },
+          {
+            "$ref": "#/components/parameters/DateTo"
+          },
+          {
+            "$ref": "#/components/parameters/RootCategoryID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CategoryBreakdown"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/analytics/timeseries": {
+      "get": {
+        "tags": [
+          "Analytics"
+        ],
+        "operationId": "getTimeSeries",
+        "summary": "Get bar-chart time-series data",
+        "x-implementation-status": "planned",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DateFrom"
+          },
+          {
+            "$ref": "#/components/parameters/DateTo"
+          },
+          {
+            "$ref": "#/components/parameters/Interval"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/TimeSeries"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "RecordType": {
+        "name": "record_type",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/RecordType"
+        }
+      },
+      "CategoryID": {
+        "name": "category_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/ID"
+        }
+      },
+      "RecordID": {
+        "name": "record_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/ID"
+        }
+      },
+      "RootCategoryID": {
+        "name": "root_category_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/ID"
+        }
+      },
+      "DateFrom": {
+        "name": "date_from",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "DateTo": {
+        "name": "date_to",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "CreatedFrom": {
+        "name": "created_from",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "CreatedTo": {
+        "name": "created_to",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "AmountMin": {
+        "name": "amount_min",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/MoneyAmount"
+        }
+      },
+      "AmountMax": {
+        "name": "amount_max",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/MoneyAmount"
+        }
+      },
+      "CategoryFilter": {
+        "name": "category_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/ID"
+        }
+      },
+      "DescriptionFilter": {
+        "name": "description",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "description": "Opaque Base64URL cursor."
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 100,
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "Interval": {
+        "name": "interval",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "day",
+            "week",
+            "fortnight",
+            "month",
+            "quarter",
+            "year"
+          ]
+        }
+      }
+    },
+    "requestBodies": {
+      "Register": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RegisterRequest"
+            }
+          }
+        }
+      },
+      "Login": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/LoginRequest"
+            }
+          }
+        }
+      },
+      "UpdateAccount": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UpdateAccountRequest"
+            }
+          }
+        }
+      },
+      "CreateCategory": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CreateCategoryRequest"
+            }
+          }
+        }
+      },
+      "UpdateCategory": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UpdateCategoryRequest"
+            }
+          }
+        }
+      },
+      "CreateRecord": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CreateRecordRequest"
+            }
+          }
+        }
+      },
+      "UpdateRecord": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UpdateRecordRequest"
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "Live": {
+        "description": "Process is live.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/HealthStatus"
+            }
+          }
+        }
+      },
+      "Ready": {
+        "description": "Application is ready.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/HealthStatus"
+            }
+          }
+        }
+      },
+      "Token": {
+        "description": "Access token issued.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/TokenResponse"
+            }
+          }
+        }
+      },
+      "Account": {
+        "description": "Current account.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Account"
+            }
+          }
+        }
+      },
+      "Category": {
+        "description": "Category.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Category"
+            }
+          }
+        }
+      },
+      "CategoryTree": {
+        "description": "Category tree.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Category"
+              }
+            }
+          }
+        }
+      },
+      "Record": {
+        "description": "Record.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Record"
+            }
+          }
+        }
+      },
+      "RecordsPage": {
+        "description": "Cursor page.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RecordsPage"
+            }
+          }
+        }
+      },
+      "CategoryBreakdown": {
+        "description": "Category totals.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CategoryBreakdown"
+            }
+          }
+        }
+      },
+      "TimeSeries": {
+        "description": "Period totals.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/TimeSeries"
+            }
+          }
+        }
+      },
+      "Error": {
+        "description": "Request failed.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ID": {
+        "type": "integer",
+        "format": "int64",
+        "minimum": 1
+      },
+      "RecordType": {
+        "type": "string",
+        "enum": [
+          "income",
+          "expense"
+        ]
+      },
+      "Password": {
+        "type": "string",
+        "minLength": 8,
+        "pattern": "^(?=.*[A-Za-z])(?=.*[0-9]).+$",
+        "description": "Must contain a letter and digit."
+      },
+      "MoneyAmount": {
+        "type": "number",
+        "format": "decimal",
+        "minimum": 0,
+        "maximum": 999999999999.99,
+        "description": "Decimal API amount; storage is amount_minor BIGINT."
+      },
+      "HealthStatus": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "live",
+              "ready",
+              "not_ready"
+            ]
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Stable machine-readable code."
+              },
+              "message": {
+                "type": "string"
+              },
+              "fields": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Account": {
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "$ref": "#/components/schemas/Password"
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "UpdateAccountRequest": {
+        "type": "object",
+        "minProperties": 1,
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "current_password": {
+            "type": "string"
+          },
+          "new_password": {
+            "$ref": "#/components/schemas/Password"
+          }
+        }
+      },
+      "Category": {
+        "type": "object",
+        "required": [
+          "id",
+          "parent_id",
+          "name",
+          "children"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            }
+          }
+        }
+      },
+      "CreateCategoryRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "record_type"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "record_type": {
+            "$ref": "#/components/schemas/RecordType"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "UpdateCategoryRequest": {
+        "type": "object",
+        "minProperties": 1,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CategorySummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Record": {
+        "type": "object",
+        "required": [
+          "id",
+          "category",
+          "occurred_on",
+          "amount",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "category": {
+            "$ref": "#/components/schemas/CategorySummary"
+          },
+          "occurred_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/MoneyAmount"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreateRecordRequest": {
+        "type": "object",
+        "required": [
+          "category_id",
+          "occurred_on",
+          "amount"
+        ],
+        "properties": {
+          "category_id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "occurred_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/MoneyAmount"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      },
+      "UpdateRecordRequest": {
+        "type": "object",
+        "minProperties": 1,
+        "properties": {
+          "category_id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "occurred_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/MoneyAmount"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          }
+        }
+      },
+      "RecordsPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Record"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null on the final page."
+          }
+        }
+      },
+      "CategoryBreakdown": {
+        "type": "object",
+        "required": [
+          "total",
+          "items"
+        ],
+        "properties": {
+          "total": {
+            "$ref": "#/components/schemas/MoneyAmount"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "category",
+                "amount",
+                "percentage"
+              ],
+              "properties": {
+                "category": {
+                  "$ref": "#/components/schemas/CategorySummary"
+                },
+                "amount": {
+                  "$ref": "#/components/schemas/MoneyAmount"
+                },
+                "percentage": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              }
+            }
+          }
+        }
+      },
+      "TimeSeries": {
+        "type": "object",
+        "required": [
+          "interval",
+          "items"
+        ],
+        "properties": {
+          "interval": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "fortnight",
+              "month",
+              "quarter",
+              "year"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "period_start",
+                "income",
+                "expense",
+                "balance"
+              ],
+              "properties": {
+                "period_start": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "income": {
+                  "$ref": "#/components/schemas/MoneyAmount"
+                },
+                "expense": {
+                  "$ref": "#/components/schemas/MoneyAmount"
+                },
+                "balance": {
+                  "type": "number",
+                  "format": "decimal"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,23 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-openbudget}
+      POSTGRES_USER: ${POSTGRES_USER:-openbudget}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-openbudget}
+    ports:
+      - "5432:5432"
+    volumes:
+      # PostgreSQL 18+ stores cluster data beneath this directory.
+      - openbudget-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Future production services are represented by their Dockerfiles. They are
+  # deliberately not enabled here until feature implementation begins.
+
+volumes:
+  openbudget-postgres-data:
