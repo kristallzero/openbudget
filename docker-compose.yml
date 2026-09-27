@@ -16,8 +16,46 @@ services:
       timeout: 5s
       retries: 10
 
-  # Future production services are represented by their Dockerfiles. They are
-  # deliberately not enabled here until feature implementation begins.
+  migrate:
+    image: migrate/migrate:v4.18.3
+    profiles: ["tools"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./backend/migrations:/migrations:ro
+    entrypoint: ["migrate"]
+    command: ["-path", "/migrations", "-database", "postgres://${POSTGRES_USER:-openbudget}:${POSTGRES_PASSWORD:-openbudget}@postgres:5432/${POSTGRES_DB:-openbudget}?sslmode=disable", "up"]
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    profiles: ["app"]
+    environment:
+      APP_ENV: production
+      HTTP_HOST: 0.0.0.0
+      HTTP_PORT: 8080
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://${POSTGRES_USER:-openbudget}:${POSTGRES_PASSWORD:-openbudget}@postgres:5432/${POSTGRES_DB:-openbudget}?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env before starting the backend}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:8088}
+      TRUSTED_PROXIES: 172.16.0.0/12
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    profiles: ["app"]
+    depends_on:
+      - backend
+    ports:
+      - "8088:80"
 
 volumes:
   openbudget-postgres-data:

@@ -1,0 +1,94 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/kristallzero/openbudget/backend/internal/apperrors"
+	"github.com/kristallzero/openbudget/backend/internal/models"
+)
+
+type AuthStore interface {
+	CreateUserWithSession(context.Context, string, string, string, time.Time) (models.User, error)
+	UserByEmail(context.Context, string) (models.User, string, error)
+	CreateSession(context.Context, int64, string, time.Time) error
+	RotateSession(context.Context, string, string, time.Time) (int64, error)
+	RevokeSession(context.Context, string) error
+}
+
+type AccountStore interface {
+	UserByID(context.Context, int64) (models.User, error)
+	PasswordHashByID(context.Context, int64) (string, error)
+	UpdateUser(context.Context, int64, *string, *string) (models.User, error)
+}
+
+type CategoryStore interface {
+	ListCategories(context.Context, int64, models.RecordType) ([]*models.Category, error)
+	CreateCategory(context.Context, int64, models.CategoryRequest) (models.Category, error)
+	CategoryByID(context.Context, int64, int64) (models.Category, error)
+	UpdateCategory(context.Context, int64, int64, *string, *int64, bool) (models.Category, error)
+	CategoryDeletionPreview(context.Context, int64, int64) (models.CategoryDeletionPreview, error)
+	DeleteCategory(context.Context, int64, int64, models.CategoryDeletionPreview) error
+}
+
+type RecordStore interface {
+	CreateRecord(context.Context, int64, models.RecordRequest) (models.Record, error)
+	RecordByID(context.Context, int64, int64) (models.Record, error)
+	ListRecords(context.Context, int64, models.RecordType, int, models.RecordFilters) (models.RecordsPage, error)
+	UpdateRecord(context.Context, int64, int64, models.RecordPatch) (models.Record, error)
+	DeleteRecord(context.Context, int64, int64) error
+}
+
+type AnalyticsStore interface {
+	Breakdown(context.Context, int64, models.RecordType, string, string, *int64, int) (models.Breakdown, error)
+	Series(context.Context, int64, string, string, string) (models.Series, error)
+}
+
+type Store interface {
+	AuthStore
+	AccountStore
+	CategoryStore
+	RecordStore
+	AnalyticsStore
+}
+
+type Service struct {
+	repo   Store
+	secret []byte
+}
+
+func New(repo Store, secret string) *Service {
+	return &Service{repo: repo, secret: []byte(secret)}
+}
+
+func translateStoreError(err error, resource string) error {
+	if err == nil {
+		return nil
+	}
+	if _, _, ok := apperrors.Details(err); ok {
+		return err
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperrors.Wrap(apperrors.NotFound, resource+" was not found.", err)
+	}
+	var pgError *pgconn.PgError
+	if errors.As(err, &pgError) {
+		switch pgError.Code {
+		case "23505":
+			return apperrors.Wrap(apperrors.Conflict, resource+" already exists.", err)
+		case "23503":
+			return apperrors.Wrap(apperrors.Conflict, resource+" is still in use or references an invalid resource.", err)
+		case "23001":
+			if resource == "Category" {
+				return apperrors.Wrap(apperrors.Conflict, "Category contents changed. Review the updated deletion count and confirm again.", err)
+			}
+			return apperrors.Wrap(apperrors.Conflict, resource+" is still in use.", err)
+		case "23514", "22P02", "22007":
+			return apperrors.Wrap(apperrors.Validation, "The supplied values are invalid.", err)
+		}
+	}
+	return apperrors.Wrap(apperrors.Internal, "The request could not be completed.", err)
+}

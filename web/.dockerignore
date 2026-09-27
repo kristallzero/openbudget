@@ -1,0 +1,6 @@
+.git
+node_modules
+dist
+*.log
+src/**/*.test.*
+vitest.config.ts

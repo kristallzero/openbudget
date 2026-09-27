@@ -3,7 +3,7 @@
   "info": {
     "title": "OpenBudget API",
     "version": "0.1.0-dev",
-    "description": "Authoritative OpenBudget API contract. Health endpoints are implemented; versioned product endpoints describe agreed 0.1.0 behaviour and are planned.",
+    "description": "Authoritative OpenBudget API contract. Health endpoints are implemented; versioned product endpoints describe implemented 0.1.0 behaviour.",
     "license": {
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
@@ -35,6 +35,11 @@
       "name": "Analytics"
     }
   ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
   "paths": {
     "/health/live": {
       "servers": [
@@ -44,6 +49,7 @@
         }
       ],
       "get": {
+        "security": [],
         "tags": [
           "Health"
         ],
@@ -64,6 +70,7 @@
         }
       ],
       "get": {
+        "security": [],
         "tags": [
           "Health"
         ],
@@ -81,12 +88,12 @@
     },
     "/auth/register": {
       "post": {
+        "security": [],
         "tags": [
           "Authentication"
         ],
         "operationId": "register",
         "summary": "Register an account",
-        "x-implementation-status": "planned",
         "requestBody": {
           "$ref": "#/components/requestBodies/Register"
         },
@@ -102,13 +109,13 @@
     },
     "/auth/login": {
       "post": {
+        "security": [],
         "tags": [
           "Authentication"
         ],
         "operationId": "login",
         "summary": "Log in",
-        "description": "Sets a secure HTTP-only refresh-token cookie.",
-        "x-implementation-status": "planned",
+        "description": "Sets an HTTP-only SameSite=Lax refresh-token cookie; it is Secure in production.",
         "requestBody": {
           "$ref": "#/components/requestBodies/Login"
         },
@@ -124,13 +131,17 @@
     },
     "/auth/refresh": {
       "post": {
+        "security": [
+          {
+            "refreshCookie": []
+          }
+        ],
         "tags": [
           "Authentication"
         ],
         "operationId": "refresh",
         "summary": "Rotate a refresh token",
         "description": "Invalidates the old refresh token and issues a new access token.",
-        "x-implementation-status": "planned",
         "responses": {
           "200": {
             "$ref": "#/components/responses/Token"
@@ -143,12 +154,16 @@
     },
     "/auth/logout": {
       "post": {
+        "security": [
+          {
+            "refreshCookie": []
+          }
+        ],
         "tags": [
           "Authentication"
         ],
         "operationId": "logout",
         "summary": "Log out the current session",
-        "x-implementation-status": "planned",
         "responses": {
           "204": {
             "description": "Current session invalidated."
@@ -166,7 +181,6 @@
         ],
         "operationId": "getAccount",
         "summary": "Get the current account",
-        "x-implementation-status": "planned",
         "responses": {
           "200": {
             "$ref": "#/components/responses/Account"
@@ -182,7 +196,6 @@
         ],
         "operationId": "updateAccount",
         "summary": "Update email or password",
-        "x-implementation-status": "planned",
         "requestBody": {
           "$ref": "#/components/requestBodies/UpdateAccount"
         },
@@ -204,7 +217,6 @@
         "operationId": "listCategories",
         "summary": "List the alphabetically ordered category tree",
         "description": "record_type is required and omitted from category responses.",
-        "x-implementation-status": "planned",
         "parameters": [
           {
             "$ref": "#/components/parameters/RecordType"
@@ -225,7 +237,6 @@
         ],
         "operationId": "createCategory",
         "summary": "Create a category",
-        "x-implementation-status": "planned",
         "requestBody": {
           "$ref": "#/components/requestBodies/CreateCategory"
         },
@@ -251,7 +262,6 @@
         ],
         "operationId": "getCategory",
         "summary": "Get a category",
-        "x-implementation-status": "planned",
         "responses": {
           "200": {
             "$ref": "#/components/responses/Category"
@@ -268,7 +278,6 @@
         "operationId": "updateCategory",
         "summary": "Update category name or parent",
         "description": "Category type is immutable.",
-        "x-implementation-status": "planned",
         "requestBody": {
           "$ref": "#/components/requestBodies/UpdateCategory"
         },
@@ -286,11 +295,44 @@
           "Categories"
         ],
         "operationId": "deleteCategory",
-        "summary": "Delete a category",
-        "x-implementation-status": "planned",
+        "summary": "Delete a category subtree and its records",
+        "description": "Expected counts must match the current subtree; otherwise the request returns 409 and no data is deleted.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ExpectedCategoryCount"
+          },
+          {
+            "$ref": "#/components/parameters/ExpectedRecordCount"
+          },
+          {
+            "$ref": "#/components/parameters/ExpectedDeletionSnapshot"
+          }
+        ],
         "responses": {
           "204": {
-            "description": "Category deleted."
+            "description": "Category subtree and its records deleted."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/categories/{category_id}/deletion-preview": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CategoryID"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Categories"
+        ],
+        "operationId": "getCategoryDeletionPreview",
+        "summary": "Count categories and records that deleting this subtree would remove",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CategoryDeletionPreview"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -306,7 +348,6 @@
         "operationId": "listRecords",
         "summary": "List records",
         "description": "record_type is required; responses omit redundant record_type.",
-        "x-implementation-status": "planned",
         "parameters": [
           {
             "$ref": "#/components/parameters/RecordType"
@@ -358,7 +399,6 @@
         "operationId": "createRecord",
         "summary": "Create a record",
         "description": "Type is inferred from the selected immutable category.",
-        "x-implementation-status": "planned",
         "requestBody": {
           "$ref": "#/components/requestBodies/CreateRecord"
         },
@@ -384,7 +424,6 @@
         ],
         "operationId": "getRecord",
         "summary": "Get a record with its category",
-        "x-implementation-status": "planned",
         "responses": {
           "200": {
             "$ref": "#/components/responses/Record"
@@ -401,7 +440,6 @@
         "operationId": "updateRecord",
         "summary": "Update a record",
         "description": "Record type is not independently mutable.",
-        "x-implementation-status": "planned",
         "requestBody": {
           "$ref": "#/components/requestBodies/UpdateRecord"
         },
@@ -420,7 +458,6 @@
         ],
         "operationId": "deleteRecord",
         "summary": "Delete a record",
-        "x-implementation-status": "planned",
         "responses": {
           "204": {
             "description": "Record deleted."
@@ -438,9 +475,11 @@
         ],
         "operationId": "getCategoryBreakdown",
         "summary": "Get pie-chart category-breakdown data",
-        "description": "Descendants roll into direct children of root_category_id; records attached to that root form its own slice.",
-        "x-implementation-status": "planned",
+        "description": "Without root_category_id, records roll into the category at the selected level, or stay in the deepest leaf of a shorter branch. Records assigned directly to a category with children appear as separate unassigned items below that category's level. Descendants roll into direct children of root_category_id; records attached to that root form its own slice. level cannot be combined with root_category_id.",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/RecordType"
+          },
           {
             "$ref": "#/components/parameters/DateFrom"
           },
@@ -449,6 +488,9 @@
           },
           {
             "$ref": "#/components/parameters/RootCategoryID"
+          },
+          {
+            "$ref": "#/components/parameters/CategoryLevel"
           }
         ],
         "responses": {
@@ -468,7 +510,6 @@
         ],
         "operationId": "getTimeSeries",
         "summary": "Get bar-chart time-series data",
-        "x-implementation-status": "planned",
         "parameters": [
           {
             "$ref": "#/components/parameters/DateFrom"
@@ -492,6 +533,18 @@
     }
   },
   "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
+      "refreshCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "refresh_token"
+      }
+    },
     "parameters": {
       "RecordType": {
         "name": "record_type",
@@ -509,6 +562,36 @@
           "$ref": "#/components/schemas/ID"
         }
       },
+      "ExpectedCategoryCount": {
+        "name": "expected_category_count",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        }
+      },
+      "ExpectedRecordCount": {
+        "name": "expected_record_count",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 0
+        }
+      },
+      "ExpectedDeletionSnapshot": {
+        "name": "expected_snapshot",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "description": "Opaque snapshot from the deletion preview."
+      },
       "RecordID": {
         "name": "record_id",
         "in": "path",
@@ -523,6 +606,18 @@
         "required": false,
         "schema": {
           "$ref": "#/components/schemas/ID"
+        }
+      },
+      "CategoryLevel": {
+        "name": "level",
+        "in": "query",
+        "required": false,
+        "description": "One-based category depth. Defaults to 1.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "default": 1
         }
       },
       "DateFrom": {
@@ -617,9 +712,10 @@
       "Interval": {
         "name": "interval",
         "in": "query",
-        "required": true,
+        "required": false,
         "schema": {
           "type": "string",
+          "default": "month",
           "enum": [
             "day",
             "week",
@@ -725,7 +821,15 @@
         }
       },
       "Token": {
-        "description": "Access token issued.",
+        "description": "Access token issued and the refresh-token cookie set or rotated.",
+        "headers": {
+          "Set-Cookie": {
+            "schema": {
+              "type": "string"
+            },
+            "description": "HTTP-only SameSite=Lax refresh token cookie; Secure in production."
+          }
+        },
         "content": {
           "application/json": {
             "schema": {
@@ -763,6 +867,16 @@
               "items": {
                 "$ref": "#/components/schemas/Category"
               }
+            }
+          }
+        }
+      },
+      "CategoryDeletionPreview": {
+        "description": "Number of categories and records in the selected subtree.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CategoryDeletionPreview"
             }
           }
         }
@@ -834,6 +948,7 @@
       "Password": {
         "type": "string",
         "minLength": 8,
+        "maxLength": 128,
         "pattern": "^(?=.*[A-Za-z])(?=.*[0-9]).+$",
         "description": "Must contain a letter and digit."
       },
@@ -843,6 +958,34 @@
         "minimum": 0,
         "maximum": 999999999999.99,
         "description": "Decimal API amount; storage is amount_minor BIGINT."
+      },
+      "PositiveMoneyAmount": {
+        "type": "number",
+        "format": "decimal",
+        "exclusiveMinimum": 0,
+        "maximum": 999999999999.99,
+        "description": "Positive decimal API amount; storage is amount_minor BIGINT."
+      },
+      "TokenResponse": {
+        "type": "object",
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string",
+            "const": "Bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "const": 900
+          }
+        }
       },
       "HealthStatus": {
         "type": "object",
@@ -918,6 +1061,7 @@
       },
       "RegisterRequest": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "email",
           "password"
@@ -934,6 +1078,7 @@
       },
       "LoginRequest": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "email",
           "password"
@@ -944,12 +1089,14 @@
             "format": "email"
           },
           "password": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 128
           }
         }
       },
       "UpdateAccountRequest": {
         "type": "object",
+        "additionalProperties": false,
         "minProperties": 1,
         "properties": {
           "email": {
@@ -957,7 +1104,8 @@
             "format": "email"
           },
           "current_password": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 128
           },
           "new_password": {
             "$ref": "#/components/schemas/Password"
@@ -999,8 +1147,33 @@
           }
         }
       },
+      "CategoryDeletionPreview": {
+        "type": "object",
+        "required": [
+          "category_count",
+          "record_count",
+          "snapshot"
+        ],
+        "properties": {
+          "category_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "record_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "snapshot": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
       "CreateCategoryRequest": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "name",
           "record_type"
@@ -1028,6 +1201,7 @@
       },
       "UpdateCategoryRequest": {
         "type": "object",
+        "additionalProperties": false,
         "minProperties": 1,
         "properties": {
           "name": {
@@ -1105,6 +1279,7 @@
       },
       "CreateRecordRequest": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "category_id",
           "occurred_on",
@@ -1119,7 +1294,7 @@
             "format": "date"
           },
           "amount": {
-            "$ref": "#/components/schemas/MoneyAmount"
+            "$ref": "#/components/schemas/PositiveMoneyAmount"
           },
           "description": {
             "type": "string",
@@ -1129,6 +1304,7 @@
       },
       "UpdateRecordRequest": {
         "type": "object",
+        "additionalProperties": false,
         "minProperties": 1,
         "properties": {
           "category_id": {
@@ -1139,7 +1315,7 @@
             "format": "date"
           },
           "amount": {
-            "$ref": "#/components/schemas/MoneyAmount"
+            "$ref": "#/components/schemas/PositiveMoneyAmount"
           },
           "description": {
             "type": [
@@ -1202,6 +1378,13 @@
                   "type": "number",
                   "minimum": 0,
                   "maximum": 100
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "unassigned"
+                  ],
+                  "description": "Present when the item contains records assigned directly to a parent category."
                 }
               }
             }

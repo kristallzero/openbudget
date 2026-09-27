@@ -1,16 +1,17 @@
 # Roadmap
 
-This is the full planned-feature catalogue agreed so far. It is not a release
-schedule or a promise that every item will ship in a particular version. Only
-the small `0.1.0-dev` scaffold is implemented today.
+This roadmap separates the implemented `0.1.0-dev` base product from the
+planned `0.1.0` release scope and later features.
 
-## Current 0.1.0-dev foundation
+## Implemented 0.1.0-dev base product
 
 - Go API process with live and ready health endpoints
-- Dark React application shell
-- Authoritative OpenAPI contract, Docker development PostgreSQL, and project documentation
+- Registration, login, refresh-token rotation, current-session logout, and account email/password editing
+- Income and expense category trees and record CRUD
+- Server-side category-breakdown and time-series analytics, with a small dark web interface
+- Authoritative OpenAPI contract, PostgreSQL migrations, Docker development infrastructure, and project documentation
 
-## Planned initial product scope
+## Delivered initial product scope
 
 ### Authentication and account
 
@@ -25,7 +26,7 @@ the small `0.1.0-dev` scaffold is implemented today.
 
 - Separate income and expense category trees owned by each user
 - No default or system categories
-- Case-insensitively unique category names across a user’s categories
+- Case-insensitively unique category names per user and record type; income and expense may share a name
 - Maximum nesting depth of five; parent and child categories must have the same immutable type
 - Alphabetical ordering only; no `sort_order` field and no manual reordering
 - Nested tree responses with `children: []`; tree construction in Go after a PostgreSQL query
@@ -71,15 +72,23 @@ the small `0.1.0-dev` scaffold is implemented today.
 - Docker deployment to a VPS, with Nginx as the web reverse-proxy starting point
 - One root changelog and shared versioning across platforms; a platform-only hotfix version is skipped by other platforms
 
-## Planned later features
+## Planned for release 0.1.0
+
+- CSV export of records
+- CSV import of records with user-selectable source-column mapping (as in Anki), validation, clear row-level errors, and an explicit policy for matching existing categories
+- Multiple currencies and the related decimal, minor-unit, and analytics rules
+- Dashboard
+- Native Android and iOS clients for the core budgeting workflow, using the shared API
+- A desktop client for the core budgeting workflow after the mobile clients
+- Multilingual user interfaces across supported clients
+
+## Planned after 0.1.0
 
 ### Data portability
 
-- CSV export
 - XLSX export
-- CSV import
 - XLSX import
-- Import validation, clear row-level error reporting, and safe handling of category and record data
+- Apply the CSV import mapping and validation flow to XLSX files
 
 ### Account, security, and communication
 
@@ -90,10 +99,9 @@ the small `0.1.0-dev` scaffold is implemented today.
 
 ### Product evolution
 
-- Currency support and the related decimal/minor-unit rules
 - Recurring data and other deferred budgeting improvements
+- Automatic synchronization across open browser tabs of the same origin using the Broadcast Channel API
 - White/light theme
-- Native Android and iOS clients, followed by desktop clients when appropriate
 - A shared design system and reusable components across supported clients
 - Mobile-client compatibility and version-update controls once mobile clients exist
 
@@ -104,10 +112,10 @@ the small `0.1.0-dev` scaffold is implemented today.
 - CI/CD after the initial development workflow is understood and chosen
 - Additional deployment automation beyond the initial Docker-on-VPS approach
 
-## Explicitly not part of the current scope
+## Not part of the current 0.1.0-dev base
 
 - Android, iOS, Electron, or landing-page directories
 - Default categories
 - Redis
 - CI/CD
-- Feature implementations beyond the minimal runnable scaffold
+- CSV/XLSX import/export and the other planned product features above

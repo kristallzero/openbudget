@@ -8,4 +8,8 @@ Thank you for contributing to OpenBudget.
 4. Keep documentation and code comments in English.
 5. Do not add features outside the active milestone without agreement.
 
+Before proposing a change, run backend tests, web lint/tests/build, and
+`npm --prefix web run check:api`. Set `TEST_DATABASE_URL` to include PostgreSQL
+repository integration tests.
+
 By contributing, you agree that your work may be distributed under AGPL-3.0-or-later.

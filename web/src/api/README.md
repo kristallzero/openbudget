@@ -1,3 +1,6 @@
 # API client
 
-Generated API client files will be written to the generated directory from the authoritative OpenAPI contract. This scaffold intentionally makes no product API calls.
+`generated/schema.d.ts` is generated from the authoritative OpenAPI contract by
+`npm run generate:api`. Do not edit it directly. `../client.ts` wraps
+`openapi-fetch` with the generated path types and owns authentication refresh
+and public API error handling.

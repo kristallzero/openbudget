@@ -4,7 +4,7 @@ info:
   version: 0.1.0-dev
   description: >-
     Authoritative OpenBudget API contract. Health endpoints are implemented;
-    versioned product endpoints describe agreed 0.1.0 behaviour and are planned.
+    versioned product endpoints describe implemented 0.1.0 behaviour.
   license:
     name: AGPL-3.0-or-later
     identifier: AGPL-3.0-or-later
@@ -18,10 +18,13 @@ tags:
   - name: Categories
   - name: Records
   - name: Analytics
+security:
+  - bearerAuth: []
 paths:
   /health/live:
     servers: [{url: /, description: Operational endpoints are not versioned.}]
     get:
+      security: []
       tags: [Health]
       operationId: getLiveness
       summary: Liveness probe
@@ -30,6 +33,7 @@ paths:
   /health/ready:
     servers: [{url: /, description: Operational endpoints are not versioned.}]
     get:
+      security: []
       tags: [Health]
       operationId: getReadiness
       summary: Readiness probe
@@ -38,41 +42,41 @@ paths:
         '503': {$ref: '#/components/responses/Error'}
   /auth/register:
     post:
+      security: []
       tags: [Authentication]
       operationId: register
       summary: Register an account
-      x-implementation-status: planned
       requestBody: {$ref: '#/components/requestBodies/Register'}
       responses:
         '201': {$ref: '#/components/responses/Token'}
         default: {$ref: '#/components/responses/Error'}
   /auth/login:
     post:
+      security: []
       tags: [Authentication]
       operationId: login
       summary: Log in
-      description: Sets a secure HTTP-only refresh-token cookie.
-      x-implementation-status: planned
+      description: Sets an HTTP-only SameSite=Lax refresh-token cookie; it is Secure in production.
       requestBody: {$ref: '#/components/requestBodies/Login'}
       responses:
         '200': {$ref: '#/components/responses/Token'}
         default: {$ref: '#/components/responses/Error'}
   /auth/refresh:
     post:
+      security: [{refreshCookie: []}]
       tags: [Authentication]
       operationId: refresh
       summary: Rotate a refresh token
       description: Invalidates the old refresh token and issues a new access token.
-      x-implementation-status: planned
       responses:
         '200': {$ref: '#/components/responses/Token'}
         default: {$ref: '#/components/responses/Error'}
   /auth/logout:
     post:
+      security: [{refreshCookie: []}]
       tags: [Authentication]
       operationId: logout
       summary: Log out the current session
-      x-implementation-status: planned
       responses:
         '204': {description: Current session invalidated.}
         default: {$ref: '#/components/responses/Error'}
@@ -81,7 +85,6 @@ paths:
       tags: [Account]
       operationId: getAccount
       summary: Get the current account
-      x-implementation-status: planned
       responses:
         '200': {$ref: '#/components/responses/Account'}
         default: {$ref: '#/components/responses/Error'}
@@ -89,7 +92,6 @@ paths:
       tags: [Account]
       operationId: updateAccount
       summary: Update email or password
-      x-implementation-status: planned
       requestBody: {$ref: '#/components/requestBodies/UpdateAccount'}
       responses:
         '200': {$ref: '#/components/responses/Account'}
@@ -100,7 +102,6 @@ paths:
       operationId: listCategories
       summary: List the alphabetically ordered category tree
       description: record_type is required and omitted from category responses.
-      x-implementation-status: planned
       parameters: [{$ref: '#/components/parameters/RecordType'}]
       responses:
         '200': {$ref: '#/components/responses/CategoryTree'}
@@ -109,7 +110,6 @@ paths:
       tags: [Categories]
       operationId: createCategory
       summary: Create a category
-      x-implementation-status: planned
       requestBody: {$ref: '#/components/requestBodies/CreateCategory'}
       responses:
         '201': {$ref: '#/components/responses/Category'}
@@ -120,7 +120,6 @@ paths:
       tags: [Categories]
       operationId: getCategory
       summary: Get a category
-      x-implementation-status: planned
       responses:
         '200': {$ref: '#/components/responses/Category'}
         default: {$ref: '#/components/responses/Error'}
@@ -129,7 +128,6 @@ paths:
       operationId: updateCategory
       summary: Update category name or parent
       description: Category type is immutable.
-      x-implementation-status: planned
       requestBody: {$ref: '#/components/requestBodies/UpdateCategory'}
       responses:
         '200': {$ref: '#/components/responses/Category'}
@@ -137,10 +135,23 @@ paths:
     delete:
       tags: [Categories]
       operationId: deleteCategory
-      summary: Delete a category
-      x-implementation-status: planned
+      summary: Delete a category subtree and its records
+      description: Expected counts must match the current subtree; otherwise the request returns 409 and no data is deleted.
+      parameters:
+        - {$ref: '#/components/parameters/ExpectedCategoryCount'}
+        - {$ref: '#/components/parameters/ExpectedRecordCount'}
+        - {$ref: '#/components/parameters/ExpectedDeletionSnapshot'}
       responses:
-        '204': {description: Category deleted.}
+        '204': {description: Category subtree and its records deleted.}
+        default: {$ref: '#/components/responses/Error'}
+  /categories/{category_id}/deletion-preview:
+    parameters: [{$ref: '#/components/parameters/CategoryID'}]
+    get:
+      tags: [Categories]
+      operationId: getCategoryDeletionPreview
+      summary: Count categories and records that deleting this subtree would remove
+      responses:
+        '200': {$ref: '#/components/responses/CategoryDeletionPreview'}
         default: {$ref: '#/components/responses/Error'}
   /records:
     get:
@@ -148,7 +159,6 @@ paths:
       operationId: listRecords
       summary: List records
       description: record_type is required; responses omit redundant record_type.
-      x-implementation-status: planned
       parameters:
         - {$ref: '#/components/parameters/RecordType'}
         - {$ref: '#/components/parameters/DateFrom'}
@@ -169,7 +179,6 @@ paths:
       operationId: createRecord
       summary: Create a record
       description: Type is inferred from the selected immutable category.
-      x-implementation-status: planned
       requestBody: {$ref: '#/components/requestBodies/CreateRecord'}
       responses:
         '201': {$ref: '#/components/responses/Record'}
@@ -180,7 +189,6 @@ paths:
       tags: [Records]
       operationId: getRecord
       summary: Get a record with its category
-      x-implementation-status: planned
       responses:
         '200': {$ref: '#/components/responses/Record'}
         default: {$ref: '#/components/responses/Error'}
@@ -189,7 +197,6 @@ paths:
       operationId: updateRecord
       summary: Update a record
       description: Record type is not independently mutable.
-      x-implementation-status: planned
       requestBody: {$ref: '#/components/requestBodies/UpdateRecord'}
       responses:
         '200': {$ref: '#/components/responses/Record'}
@@ -198,7 +205,6 @@ paths:
       tags: [Records]
       operationId: deleteRecord
       summary: Delete a record
-      x-implementation-status: planned
       responses:
         '204': {description: Record deleted.}
         default: {$ref: '#/components/responses/Error'}
@@ -208,13 +214,19 @@ paths:
       operationId: getCategoryBreakdown
       summary: Get pie-chart category-breakdown data
       description: >-
+        Without root_category_id, records roll into the category at the
+        selected level, or stay in the deepest leaf of a shorter branch.
+        Records assigned directly to a category with children appear as
+        separate unassigned items below that category's level.
         Descendants roll into direct children of root_category_id; records
-        attached to that root form its own slice.
-      x-implementation-status: planned
+        attached to that root form its own slice. level cannot be combined
+        with root_category_id.
       parameters:
+        - {$ref: '#/components/parameters/RecordType'}
         - {$ref: '#/components/parameters/DateFrom'}
         - {$ref: '#/components/parameters/DateTo'}
         - {$ref: '#/components/parameters/RootCategoryID'}
+        - {$ref: '#/components/parameters/CategoryLevel'}
       responses:
         '200': {$ref: '#/components/responses/CategoryBreakdown'}
         default: {$ref: '#/components/responses/Error'}
@@ -223,7 +235,6 @@ paths:
       tags: [Analytics]
       operationId: getTimeSeries
       summary: Get bar-chart time-series data
-      x-implementation-status: planned
       parameters:
         - {$ref: '#/components/parameters/DateFrom'}
         - {$ref: '#/components/parameters/DateTo'}
@@ -232,15 +243,32 @@ paths:
         '200': {$ref: '#/components/responses/TimeSeries'}
         default: {$ref: '#/components/responses/Error'}
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: refresh_token
   parameters:
     RecordType:
       {name: record_type, in: query, required: true, schema: {$ref: '#/components/schemas/RecordType'}}
     CategoryID:
       {name: category_id, in: path, required: true, schema: {$ref: '#/components/schemas/ID'}}
+    ExpectedCategoryCount:
+      {name: expected_category_count, in: query, required: true, schema: {type: integer, format: int64, minimum: 1}}
+    ExpectedRecordCount:
+      {name: expected_record_count, in: query, required: true, schema: {type: integer, format: int64, minimum: 0}}
+    ExpectedDeletionSnapshot:
+      {name: expected_snapshot, in: query, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}, description: Opaque snapshot from the deletion preview.}
     RecordID:
       {name: record_id, in: path, required: true, schema: {$ref: '#/components/schemas/ID'}}
     RootCategoryID:
       {name: root_category_id, in: query, required: false, schema: {$ref: '#/components/schemas/ID'}}
+    CategoryLevel:
+      {name: level, in: query, required: false, description: One-based category depth. Defaults to 1., schema: {type: integer, minimum: 1, maximum: 5, default: 1}}
     DateFrom:
       {name: date_from, in: query, required: false, schema: {type: string, format: date}}
     DateTo:
@@ -262,7 +290,7 @@ components:
     Limit:
       {name: limit, in: query, required: false, schema: {type: integer, default: 100, minimum: 1, maximum: 1000}}
     Interval:
-      {name: interval, in: query, required: true, schema: {type: string, enum: [day, week, fortnight, month, quarter, year]}}
+      {name: interval, in: query, required: false, schema: {type: string, default: month, enum: [day, week, fortnight, month, quarter, year]}}
   requestBodies:
     Register:
       {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RegisterRequest'}}}}
@@ -284,13 +312,18 @@ components:
     Ready:
       {description: Application is ready., content: {application/json: {schema: {$ref: '#/components/schemas/HealthStatus'}}}}
     Token:
-      {description: Access token issued., content: {application/json: {schema: {$ref: '#/components/schemas/TokenResponse'}}}}
+      description: Access token issued and the refresh-token cookie set or rotated.
+      headers:
+        Set-Cookie: {schema: {type: string}, description: HTTP-only SameSite=Lax refresh token cookie; Secure in production.}
+      content: {application/json: {schema: {$ref: '#/components/schemas/TokenResponse'}}}
     Account:
       {description: Current account., content: {application/json: {schema: {$ref: '#/components/schemas/Account'}}}}
     Category:
       {description: Category., content: {application/json: {schema: {$ref: '#/components/schemas/Category'}}}}
     CategoryTree:
       {description: Category tree., content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Category'}}}}}
+    CategoryDeletionPreview:
+      {description: Number of categories and records in the selected subtree., content: {application/json: {schema: {$ref: '#/components/schemas/CategoryDeletionPreview'}}}}
     Record:
       {description: Record., content: {application/json: {schema: {$ref: '#/components/schemas/Record'}}}}
     RecordsPage:
@@ -305,9 +338,13 @@ components:
     ID: {type: integer, format: int64, minimum: 1}
     RecordType: {type: string, enum: [income, expense]}
     Password:
-      {type: string, minLength: 8, pattern: '^(?=.*[A-Za-z])(?=.*[0-9]).+$', description: Must contain a letter and digit.}
+      {type: string, minLength: 8, maxLength: 128, pattern: '^(?=.*[A-Za-z])(?=.*[0-9]).+$', description: Must contain a letter and digit.}
     MoneyAmount:
       {type: number, format: decimal, minimum: 0, maximum: 999999999999.99, description: Decimal API amount; storage is amount_minor BIGINT.}
+    PositiveMoneyAmount:
+      {type: number, format: decimal, exclusiveMinimum: 0, maximum: 999999999999.99, description: Positive decimal API amount; storage is amount_minor BIGINT.}
+    TokenResponse:
+      {type: object, required: [access_token, token_type, expires_in], properties: {access_token: {type: string}, token_type: {type: string, const: Bearer}, expires_in: {type: integer, const: 900}}}
     HealthStatus:
       {type: object, required: [status], properties: {status: {type: string, enum: [live, ready, not_ready]}}}
     ErrorResponse:
@@ -324,11 +361,11 @@ components:
     Account:
       {type: object, required: [id, email, created_at, updated_at], properties: {id: {$ref: '#/components/schemas/ID'}, email: {type: string, format: email}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}
     RegisterRequest:
-      {type: object, required: [email, password], properties: {email: {type: string, format: email}, password: {$ref: '#/components/schemas/Password'}}}
+      {type: object, additionalProperties: false, required: [email, password], properties: {email: {type: string, format: email}, password: {$ref: '#/components/schemas/Password'}}}
     LoginRequest:
-      {type: object, required: [email, password], properties: {email: {type: string, format: email}, password: {type: string}}}
+      {type: object, additionalProperties: false, required: [email, password], properties: {email: {type: string, format: email}, password: {type: string, maxLength: 128}}}
     UpdateAccountRequest:
-      {type: object, minProperties: 1, properties: {email: {type: string, format: email}, current_password: {type: string}, new_password: {$ref: '#/components/schemas/Password'}}}
+      {type: object, additionalProperties: false, minProperties: 1, properties: {email: {type: string, format: email}, current_password: {type: string, maxLength: 128}, new_password: {$ref: '#/components/schemas/Password'}}}
     Category:
       type: object
       required: [id, parent_id, name, children]
@@ -337,21 +374,36 @@ components:
         parent_id: {oneOf: [{$ref: '#/components/schemas/ID'}, {type: 'null'}]}
         name: {type: string, minLength: 1, maxLength: 128}
         children: {type: array, items: {$ref: '#/components/schemas/Category'}}
+    CategoryDeletionPreview:
+      {type: object, required: [category_count, record_count, snapshot], properties: {category_count: {type: integer, format: int64, minimum: 1}, record_count: {type: integer, format: int64, minimum: 0}, snapshot: {type: string, pattern: '^[0-9a-f]{64}$'}}}
     CreateCategoryRequest:
-      {type: object, required: [name, record_type], properties: {name: {type: string, minLength: 1, maxLength: 128}, record_type: {$ref: '#/components/schemas/RecordType'}, parent_id: {oneOf: [{$ref: '#/components/schemas/ID'}, {type: 'null'}]}}}
+      {type: object, additionalProperties: false, required: [name, record_type], properties: {name: {type: string, minLength: 1, maxLength: 128}, record_type: {$ref: '#/components/schemas/RecordType'}, parent_id: {oneOf: [{$ref: '#/components/schemas/ID'}, {type: 'null'}]}}}
     UpdateCategoryRequest:
-      {type: object, minProperties: 1, properties: {name: {type: string, minLength: 1, maxLength: 128}, parent_id: {oneOf: [{$ref: '#/components/schemas/ID'}, {type: 'null'}]}}}
+      {type: object, additionalProperties: false, minProperties: 1, properties: {name: {type: string, minLength: 1, maxLength: 128}, parent_id: {oneOf: [{$ref: '#/components/schemas/ID'}, {type: 'null'}]}}}
     CategorySummary:
       {type: object, required: [id, name], properties: {id: {$ref: '#/components/schemas/ID'}, name: {type: string}}}
     Record:
       {type: object, required: [id, category, occurred_on, amount, created_at, updated_at], properties: {id: {$ref: '#/components/schemas/ID'}, category: {$ref: '#/components/schemas/CategorySummary'}, occurred_on: {type: string, format: date}, amount: {$ref: '#/components/schemas/MoneyAmount'}, description: {type: [string, 'null'], maxLength: 128}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}
     CreateRecordRequest:
-      {type: object, required: [category_id, occurred_on, amount], properties: {category_id: {$ref: '#/components/schemas/ID'}, occurred_on: {type: string, format: date}, amount: {$ref: '#/components/schemas/MoneyAmount'}, description: {type: string, maxLength: 128}}}
+      {type: object, additionalProperties: false, required: [category_id, occurred_on, amount], properties: {category_id: {$ref: '#/components/schemas/ID'}, occurred_on: {type: string, format: date}, amount: {$ref: '#/components/schemas/PositiveMoneyAmount'}, description: {type: string, maxLength: 128}}}
     UpdateRecordRequest:
-      {type: object, minProperties: 1, properties: {category_id: {$ref: '#/components/schemas/ID'}, occurred_on: {type: string, format: date}, amount: {$ref: '#/components/schemas/MoneyAmount'}, description: {type: [string, 'null'], maxLength: 128}}}
+      {type: object, additionalProperties: false, minProperties: 1, properties: {category_id: {$ref: '#/components/schemas/ID'}, occurred_on: {type: string, format: date}, amount: {$ref: '#/components/schemas/PositiveMoneyAmount'}, description: {type: [string, 'null'], maxLength: 128}}}
     RecordsPage:
       {type: object, required: [items, next_cursor], properties: {items: {type: array, items: {$ref: '#/components/schemas/Record'}}, next_cursor: {type: [string, 'null'], description: Null on the final page.}}}
     CategoryBreakdown:
-      {type: object, required: [total, items], properties: {total: {$ref: '#/components/schemas/MoneyAmount'}, items: {type: array, items: {type: object, required: [category, amount, percentage], properties: {category: {$ref: '#/components/schemas/CategorySummary'}, amount: {$ref: '#/components/schemas/MoneyAmount'}, percentage: {type: number, minimum: 0, maximum: 100}}}}}}
+      type: object
+      required: [total, items]
+      properties:
+        total: {$ref: '#/components/schemas/MoneyAmount'}
+        items:
+          type: array
+          items:
+            type: object
+            required: [category, amount, percentage]
+            properties:
+              category: {$ref: '#/components/schemas/CategorySummary'}
+              amount: {$ref: '#/components/schemas/MoneyAmount'}
+              percentage: {type: number, minimum: 0, maximum: 100}
+              kind: {type: string, enum: [unassigned], description: Present when the item contains records assigned directly to a parent category.}
     TimeSeries:
       {type: object, required: [interval, items], properties: {interval: {type: string, enum: [day, week, fortnight, month, quarter, year]}, items: {type: array, items: {type: object, required: [period_start, income, expense, balance], properties: {period_start: {type: string, format: date}, income: {$ref: '#/components/schemas/MoneyAmount'}, expense: {$ref: '#/components/schemas/MoneyAmount'}, balance: {type: number, format: decimal}}}}}}

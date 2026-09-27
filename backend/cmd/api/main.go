@@ -11,66 +11,84 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gin-gonic/gin"
-
 	"github.com/kristallzero/openbudget/backend/internal/config"
+	"github.com/kristallzero/openbudget/backend/internal/database"
 	"github.com/kristallzero/openbudget/backend/internal/handlers"
 	"github.com/kristallzero/openbudget/backend/internal/repositories"
 	"github.com/kristallzero/openbudget/backend/internal/services"
 )
 
 func main() {
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	cfg, err := config.Load()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "load configuration: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("load configuration: %w", err)
 	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: config.ParseLogLevel(cfg.LogLevel),
 	}))
+	slog.SetDefault(logger)
 
-	if cfg.Environment != "production" {
-		gin.SetMode(gin.DebugMode)
-	} else {
-		gin.SetMode(gin.ReleaseMode)
+	connectContext, cancelConnect := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelConnect()
+	pool, err := database.NewPool(connectContext, cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("configure PostgreSQL pool: %w", err)
+	}
+	defer pool.Close()
+	if err = pool.Ping(connectContext); err != nil {
+		return fmt.Errorf("connect to PostgreSQL: %w", err)
 	}
 
-	// Dependencies are composed explicitly here. Feature repositories will use
-	// pgxpool and be passed to their services in the same way.
-	readinessRepository := repositories.NewApplicationReadinessRepository()
-	healthService := services.NewHealthService(readinessRepository)
+	repository := repositories.New(pool)
+	healthService := services.NewHealthService(repository)
 	healthHandler := handlers.NewHealthHandler(healthService)
-
-	router := gin.New()
-	router.Use(gin.LoggerWithWriter(os.Stdout), gin.Recovery())
-	router.GET("/health/live", healthHandler.Live)
-	router.GET("/health/ready", healthHandler.Ready)
+	apiService := services.New(repository, cfg.JWTSecret)
+	apiHandler := handlers.NewAPI(apiService, cfg.Environment == "production", logger)
+	router, err := newRouter(cfg, healthHandler, apiHandler)
+	if err != nil {
+		return fmt.Errorf("configure HTTP router: %w", err)
+	}
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddress(),
 		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 
+	serverErrors := make(chan error, 1)
 	go func() {
 		logger.Info("HTTP server starting", "address", server.Addr, "environment", cfg.Environment)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("HTTP server failed", "error", err)
-			os.Exit(1)
+			serverErrors <- err
 		}
 	}()
 
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
-	<-signals
+	signalContext, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stopSignals()
+	select {
+	case err := <-serverErrors:
+		return fmt.Errorf("HTTP server failed: %w", err)
+	case <-signalContext.Done():
+	}
 
 	shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	logger.Info("HTTP server shutting down")
 	if err := server.Shutdown(shutdownContext); err != nil {
-		logger.Error("graceful shutdown failed", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("graceful shutdown failed: %w", err)
 	}
+	return nil
 }
