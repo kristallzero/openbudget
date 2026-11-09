@@ -1,6 +1,16 @@
 # Web guide
 
-- Use TypeScript, React, MUI, React Router, TanStack Query, React Hook Form, and Zod.
-- Keep request code in `src/api`, reusable UI in `src/components`, route pages in `src/pages`, and shared layout in `src/layouts`.
-- Keep the dark OpenBudget theme as the default.
-- The API client is generated from `api/openapi.yaml` in future tasks; do not hand-build feature API calls in this scaffold.
+- Use the existing TypeScript, React, MUI, React Router, TanStack Query,
+  React Hook Form, and Zod patterns. Routes live in `src/routes/`, route pages
+  in `src/pages/`, feature UI in `src/features/`, reusable UI in
+  `src/components/`, shared layout in `src/layouts/`, and theme configuration
+  in `src/theme/`. Preserve the current default theme until the task changes it.
+- Put requests in `src/api/client.ts`. Reuse its typed `openapi-fetch` client,
+  refresh behavior, and public error handling. Regenerate
+  `src/api/generated/schema.d.ts` from `api/openapi.yaml` with
+  `npm --prefix web run generate:api` from the root.
+- Check the actual route, query keys, and mutation invalidation for affected
+  screens. Verify user-visible loading, empty, success, and error states.
+- Run relevant Vitest cases first. From `web/`, use `npm run lint`,
+  `npm test`, and `npm run build` for the web suite. Use `npm run check:api`
+  to verify generated API types.

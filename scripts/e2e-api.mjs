@@ -131,7 +131,7 @@ assert.equal((await request(`/api/v1/categories/${categoryID}`, { token: firstTo
 
 const deletionPreview = await request(`/api/v1/categories/${categoryID}/deletion-preview`, { token: firstToken });
 assertPreview(deletionPreview.body, 2, 1);
-await request("/api/v1/records", {
+const secondRecord = await request("/api/v1/records", {
   method: "POST",
   expected: 201,
   token: firstToken,
@@ -143,6 +143,15 @@ const staleDeletion = await request(deletionPath(categoryID, deletionPreview.bod
   token: firstToken,
 });
 assert.equal(staleDeletion.body.error.code, "CONFLICT");
+const recordsPath = "/api/v1/records?record_type=expense&limit=1";
+const firstPage = (await request(recordsPath, { token: firstToken })).body;
+assert.deepEqual(firstPage.items.map(({ id }) => id), [secondRecord.body.id]);
+assert.ok(firstPage.next_cursor);
+const nextCursor = encodeURIComponent(firstPage.next_cursor);
+const secondPage = (await request(`${recordsPath}&cursor=${nextCursor}`, { token: firstToken })).body;
+assert.deepEqual(secondPage.items.map(({ id }) => id), [createdRecord.body.id]);
+assert.equal(secondPage.next_cursor, null);
+
 const updatedPreview = await request(`/api/v1/categories/${categoryID}/deletion-preview`, { token: firstToken });
 assertPreview(updatedPreview.body, 2, 2);
 await request(deletionPath(categoryID, updatedPreview.body), {

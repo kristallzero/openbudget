@@ -1,0 +1,26 @@
+{
+  "maxSubagents": 2,
+  "roles": {
+    "openbudget-explorer": {
+      "description": "Trace an OpenBudget UI, API, or database path and identify relevant tests.",
+      "tier": "fast",
+      "shell": false
+    },
+    "openbudget-reviewer": {
+      "description": "Independently review an OpenBudget diff against acceptance criteria.",
+      "tier": "standard",
+      "shell": false
+    },
+    "openbudget-test-runner": {
+      "description": "Run specified OpenBudget checks in an isolated local environment.",
+      "tier": "fast",
+      "shell": true
+    }
+  },
+  "models": {
+    "codex": {},
+    "claude": {},
+    "gemini": {},
+    "cursor": {}
+  }
+}
