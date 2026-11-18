@@ -12,14 +12,16 @@ import (
 	"time"
 )
 
-const journalSelect = `SELECT r.id,c.id,c.name,r.record_type,r.occurred_on,r.amount_minor::text,r.currency,r.description,r.created_at,r.updated_at,r.version,r.position,u.reporting_revision,s.source_currency,s.source_amount_minor::text,s.source_precision,s.target_currency,s.rate::text,s.requested_date,s.effective_date,s.source,s.provenance,s.converted_minor::text FROM records r JOIN categories c ON c.id=r.category_id JOIN users u ON u.id=r.user_id JOIN LATERAL (SELECT * FROM record_conversion_snapshots WHERE record_id=r.id ORDER BY id DESC LIMIT 1) s ON true `
+const journalSelect = `SELECT r.id,c.id,c.name,r.record_type,r.occurred_on,r.amount_minor::text,r.currency,r.description,r.created_at,r.updated_at,r.version,r.position,u.reporting_revision,s.source_currency,s.source_amount_minor::text,s.source_precision,s.target_currency,s.rate::text,s.requested_date,s.effective_date,s.source,s.status,s.provenance,s.converted_minor::text FROM records r JOIN categories c ON c.id=r.category_id JOIN users u ON u.id=r.user_id JOIN LATERAL (SELECT * FROM record_conversion_snapshots WHERE record_id=r.id ORDER BY id DESC LIMIT 1) s ON true `
 
 func scanJournal(row pgx.Row) (models.JournalRecord, error) {
 	var r models.JournalRecord
-	var occurred, requested, effective time.Time
+	var occurred, requested time.Time
+	var effective *time.Time
+	var rate *string
 	var minor, sourceMinor, converted string
 	var reportingRevision int64
-	err := row.Scan(&r.ID, &r.Category.ID, &r.Category.Name, &r.Type, &occurred, &minor, &r.Currency, &r.Description, &r.CreatedAt, &r.UpdatedAt, &r.Version, &r.Position, &reportingRevision, &r.Conversion.SourceCurrency, &sourceMinor, &r.Conversion.SourcePrecision, &r.Conversion.TargetCurrency, &r.Conversion.Rate, &requested, &effective, &r.Conversion.Source, &r.Conversion.Provenance, &converted)
+	err := row.Scan(&r.ID, &r.Category.ID, &r.Category.Name, &r.Type, &occurred, &minor, &r.Currency, &r.Description, &r.CreatedAt, &r.UpdatedAt, &r.Version, &r.Position, &reportingRevision, &r.Conversion.SourceCurrency, &sourceMinor, &r.Conversion.SourcePrecision, &r.Conversion.TargetCurrency, &rate, &requested, &effective, &r.Conversion.Source, &r.Conversion.Status, &r.Conversion.Provenance, &converted)
 	if err != nil {
 		return r, err
 	}
@@ -46,13 +48,17 @@ func scanJournal(row pgx.Row) (models.JournalRecord, error) {
 		return r, err
 	}
 	r.Conversion.ConvertedAmount = money.FormatUnits(units, p)
-	r.Conversion.Rate, err = money.NormalizeRate(r.Conversion.Rate)
-	if err != nil {
-		return r, err
+	if rate != nil {
+		r.Conversion.Rate, err = money.NormalizeRate(*rate)
+		if err != nil {
+			return r, err
+		}
+	}
+	if effective != nil {
+		r.Conversion.EffectiveDate = effective.Format("2006-01-02")
 	}
 	r.OccurredOn = occurred.Format("2006-01-02")
 	r.Conversion.RequestedDate = requested.Format("2006-01-02")
-	r.Conversion.EffectiveDate = effective.Format("2006-01-02")
 	r.ETag = fmt.Sprintf("\"record-%d-%d-%d\"", r.ID, r.Version, reportingRevision)
 	return r, nil
 }
@@ -71,17 +77,19 @@ func (r *Repository) JournalMutation(ctx context.Context, userID int64, key stri
 	if err = tx.QueryRow(ctx, `SELECT main_currency,timezone,record_order_revision,reporting_revision FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(&target, &timezone, &orderRevision, &reportingRevision); err != nil {
 		return out, err
 	}
-	var oldfp, receipt []byte
-	err = tx.QueryRow(ctx, `SELECT fingerprint,response FROM idempotency_results WHERE user_id=$1 AND key=$2`, userID, key).Scan(&oldfp, &receipt)
-	if err == nil {
-		if !bytes.Equal(oldfp, fingerprint) {
-			return out, apperrors.New(apperrors.IdempotencyConflict, "Idempotency key was already used for a different request.")
+	if key != "" {
+		var oldfp, receipt []byte
+		err = tx.QueryRow(ctx, `SELECT fingerprint,response FROM idempotency_results WHERE user_id=$1 AND key=$2`, userID, key).Scan(&oldfp, &receipt)
+		if err == nil {
+			if !bytes.Equal(oldfp, fingerprint) {
+				return out, apperrors.New(apperrors.IdempotencyConflict, "Idempotency key was already used for a different request.")
+			}
+			err = json.Unmarshal(receipt, &out)
+			return out, err
 		}
-		err = json.Unmarshal(receipt, &out)
-		return out, err
-	}
-	if err != pgx.ErrNoRows {
-		return out, err
+		if err != pgx.ErrNoRows {
+			return out, err
+		}
 	}
 	var current *models.JournalRecord
 	if action.Operation != "create" {
@@ -165,7 +173,7 @@ func (r *Repository) JournalMutation(ctx context.Context, userID int64, key stri
 			if e != nil {
 				return out, e
 			}
-			_, err = tx.Exec(ctx, `INSERT INTO record_conversion_snapshots(record_id,source_currency,source_amount_minor,source_precision,target_currency,rate,requested_date,effective_date,source,provenance,converted_minor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, v.ID, v.Conversion.SourceCurrency, units.String(), precision, v.Conversion.TargetCurrency, v.Conversion.Rate, v.Conversion.RequestedDate, v.Conversion.EffectiveDate, v.Conversion.Source, v.Conversion.Provenance, converted.String())
+			_, err = tx.Exec(ctx, `INSERT INTO record_conversion_snapshots(record_id,source_currency,source_amount_minor,source_precision,target_currency,rate,requested_date,effective_date,source,provenance,converted_minor,status) VALUES($1,$2,$3,$4,$5,NULLIF($6::text,'')::numeric,$7,NULLIF($8::text,'')::date,$9,$10,$11,$12)`, v.ID, v.Conversion.SourceCurrency, units.String(), precision, v.Conversion.TargetCurrency, v.Conversion.Rate, v.Conversion.RequestedDate, v.Conversion.EffectiveDate, v.Conversion.Source, v.Conversion.Provenance, converted.String(), v.Conversion.Status)
 			if err != nil {
 				return out, err
 			}
@@ -181,12 +189,14 @@ func (r *Repository) JournalMutation(ctx context.Context, userID int64, key stri
 		}
 		out.Record = &v
 	}
-	raw, err := json.Marshal(out)
-	if err != nil {
-		return out, err
-	}
-	if _, err = tx.Exec(ctx, `INSERT INTO idempotency_results(user_id,key,fingerprint,response) VALUES($1,$2,$3,$4)`, userID, key, fingerprint, raw); err != nil {
-		return out, err
+	if key != "" {
+		raw, err := json.Marshal(out)
+		if err != nil {
+			return out, err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO idempotency_results(user_id,key,fingerprint,response) VALUES($1,$2,$3,$4)`, userID, key, fingerprint, raw); err != nil {
+			return out, err
+		}
 	}
 	err = tx.Commit(ctx)
 	return out, err

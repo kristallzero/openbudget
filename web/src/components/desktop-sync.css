@@ -1,0 +1,35 @@
+.ob-navigation .ob-desktop-sync-button {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  justify-content: flex-start;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 4px 8px;
+  gap: 8px;
+  color: var(--ob-muted);
+  text-align: start;
+  font-size: 12px;
+}
+
+.ob-desktop-sync-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ob-desktop-sync-dot[data-state="online"] { background: var(--ob-primary); }
+.ob-desktop-sync-dot[data-state="conflict"], .ob-desktop-sync-dot[data-state="signin"] { background: var(--ob-error); }
+.ob-modal.ob-desktop-sync-modal { width: min(100% - 32px, 560px); max-height: calc(100dvh - 32px); overflow: auto; }
+.ob-desktop-sync-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ob-desktop-sync-conflict { display: grid; gap: 8px; border-top: 1px solid var(--ob-divider); padding-top: 12px; }
+.ob-desktop-sync-conflict h3, .ob-desktop-sync-conflict dl { margin: 0; }
+.ob-desktop-sync-conflict dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+.ob-desktop-sync-conflict dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  .ob-navigation .ob-nav-account:has(.ob-desktop-sync-button) { display: grid; justify-items: center; padding: 4px 0; border-top: 0; }
+  .ob-nav-account:has(.ob-desktop-sync-button) .ob-nav-account-trigger, .ob-desktop-sync-label { display: none; }
+  .ob-navigation .ob-desktop-sync-button { min-width: 36px; min-height: 36px; justify-content: center; }
+}

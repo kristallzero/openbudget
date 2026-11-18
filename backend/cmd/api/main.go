@@ -13,6 +13,7 @@ import (
 
 	"github.com/kristallzero/openbudget/backend/internal/config"
 	"github.com/kristallzero/openbudget/backend/internal/database"
+	"github.com/kristallzero/openbudget/backend/internal/exchange"
 	"github.com/kristallzero/openbudget/backend/internal/handlers"
 	"github.com/kristallzero/openbudget/backend/internal/repositories"
 	"github.com/kristallzero/openbudget/backend/internal/services"
@@ -50,7 +51,7 @@ func run() error {
 	repository := repositories.New(pool)
 	healthService := services.NewHealthService(repository)
 	healthHandler := handlers.NewHealthHandler(healthService)
-	apiService := services.New(repository, cfg.JWTSecret)
+	apiService := services.NewWithExchange(repository, cfg.JWTSecret, exchange.New(cfg.ExchangeBaseURL, nil))
 	apiHandler := handlers.NewAPI(apiService, cfg.Environment == "production", cfg.CookieSameSite, logger)
 	apiHandler.ImportMaxBytes = cfg.ImportMaxBytes
 	apiHandler.ImportMaxRows = cfg.ImportMaxRows

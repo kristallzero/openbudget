@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { authenticate, getDefaultServerAddress, getServerAddress, RegistrationPreferencesError, setServerAddress, updateAccount } from "../../api/client";
 import type { Account } from "../../api/client";
+import { getDesktopBridge } from "../../api/desktop";
 import { Button, Field, PageHeading, SelectField } from "../../components/ui";
 import { NavigationIcon } from "../../components/NavigationIcon";
 
@@ -43,7 +44,11 @@ export function AuthPanel({ onAuthenticated }: { onAuthenticated: (account: Acco
   });
   function applyServer(address: string) {
     try { const previous = getServerAddress(); setServerAddress(address); if (getServerAddress() !== previous) { form.reset({ email: "", password: "" }); authentication.reset(); queryClient.clear(); } setServerError(""); setEditingServer(false); }
-    catch { setServerError(t("Enter a server address including http:// or https://.", "Введите адрес сервера с http:// или https://.")); }
+    catch {
+      setServerError(getDesktopBridge()
+        ? t("Enter an HTTPS server address. HTTP is available for localhost.", "Укажите HTTPS-адрес сервера. HTTP доступен для localhost.")
+        : t("Enter a server address including http:// or https://.", "Введите адрес сервера с http:// или https://."));
+    }
   }
   const pendingPreferences = authentication.error instanceof RegistrationPreferencesError ? authentication.error : undefined;
   const title = editingServer ? t("Custom server", "Свой сервер") : mode === "login" ? t("Sign in", "Вход") : t("Create account", "Создать аккаунт");

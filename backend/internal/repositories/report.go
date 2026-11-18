@@ -113,7 +113,7 @@ func (r *Repository) Report(ctx context.Context, userID int64, f models.ReportFi
 			return out, pgx.ErrNoRows
 		}
 	}
-	query := `SELECT r.category_id,r.record_type,r.occurred_on,r.currency,r.amount_minor::text,s.converted_minor::text FROM records r JOIN LATERAL (SELECT converted_minor FROM record_conversion_snapshots WHERE record_id=r.id ORDER BY id DESC LIMIT 1) s ON true WHERE r.user_id=$1 AND ($2='' OR r.occurred_on >= $2::date) AND ($3='' OR r.occurred_on <= $3::date) AND ($4='' OR r.currency=$4)`
+	query := `SELECT r.category_id,r.record_type,r.occurred_on,r.currency,r.amount_minor::text,s.converted_minor::text,s.status FROM records r JOIN LATERAL (SELECT converted_minor,status FROM record_conversion_snapshots WHERE record_id=r.id ORDER BY id DESC LIMIT 1) s ON true WHERE r.user_id=$1 AND ($2='' OR r.occurred_on >= $2::date) AND ($3='' OR r.occurred_on <= $3::date) AND ($4='' OR r.currency=$4)`
 	rows, err = tx.Query(ctx, query, userID, f.DateFrom, f.DateTo, f.Currency)
 	if err != nil {
 		return out, err
@@ -126,8 +126,8 @@ func (r *Repository) Report(ctx context.Context, userID int64, f models.ReportFi
 		var cat int64
 		var typ models.RecordType
 		var day time.Time
-		var currency, original, converted string
-		if err = rows.Scan(&cat, &typ, &day, &currency, &original, &converted); err != nil {
+		var currency, original, converted, status string
+		if err = rows.Scan(&cat, &typ, &day, &currency, &original, &converted, &status); err != nil {
 			rows.Close()
 			return out, err
 		}
@@ -147,6 +147,17 @@ func (r *Repository) Report(ctx context.Context, userID int64, f models.ReportFi
 			rows.Close()
 			return out, fmt.Errorf("invalid original")
 		}
+		if originals[currency] == nil {
+			originals[currency] = newReportSum()
+		}
+		addReport(originals[currency], typ, orig)
+		if status == models.ConversionMissing {
+			out.MissingCount++
+			continue
+		}
+		if status == models.ConversionProvisional {
+			out.ProvisionalCount++
+		}
 		conv, ok := new(big.Int).SetString(converted, 10)
 		if !ok {
 			rows.Close()
@@ -159,10 +170,6 @@ func (r *Repository) Report(ctx context.Context, userID int64, f models.ReportFi
 			buckets[key] = newReportSum()
 		}
 		addReport(buckets[key], typ, conv)
-		if originals[currency] == nil {
-			originals[currency] = newReportSum()
-		}
-		addReport(originals[currency], typ, orig)
 		id, include, unassigned := reportCategoryBucket(cats, cat, f.CategoryID, f.Level)
 		if include {
 			k := breakdownKey{id: id, unassigned: unassigned}

@@ -476,6 +476,11 @@ export function Overview({ account }: { account: Account }) {
             </div>
           </div>
           <RecentTransactions account={account} />
+          {(Boolean(data.missing_count) || Boolean(data.provisional_count)) && <p className="ob-overview-note" role="status">
+            {data.missing_count ? t(`Without a rate: ${data.missing_count}`, `Без курса: ${data.missing_count}`) : ""}
+            {data.missing_count && data.provisional_count ? " · " : ""}
+            {data.provisional_count ? t(`Provisional rates: ${data.provisional_count}`, `Предварительный курс: ${data.provisional_count}`) : ""}
+          </p>}
           {data.originals.some((item) => item.currency !== currency) && <details className="ob-card ob-overview-originals">
             <summary>{t("Original currencies", "Исходные валюты")}</summary>
             {data.originals.map((item) => <p key={item.currency}>{currencyLabel(item.currency, language)} · {t("Income", "Доходы")}: {displayAmount(item.income, item.currency, language)} · {t("Expenses", "Расходы")}: {displayAmount(item.expense, item.currency, language)}</p>)}

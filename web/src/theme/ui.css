@@ -121,7 +121,7 @@ body { margin: 0; background: var(--ob-surface); }
 .ob-navigation a { flex-shrink: 0; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-radius: 16px; color: var(--ob-muted); text-decoration: none; font: 500 14px/20px Roboto, sans-serif; }
 .ob-navigation a:not(.ob-nav-create):hover { background: color-mix(in srgb, var(--ob-on-surface) 8%, transparent); }
 .ob-navigation a.active, .ob-navigation a.active:hover { background: var(--ob-primary-container); color: var(--ob-on-primary-container); }
-.ob-navigation .ob-nav-create { min-height: 40px; justify-content: center; border-radius: 24px; text-align: center; background: var(--ob-primary); color: var(--ob-on-primary); }
+.ob-navigation .ob-nav-create { display: flex; flex-shrink: 0; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border-radius: 24px; text-align: center; background: var(--ob-primary); color: var(--ob-on-primary); font: 500 14px/20px Roboto, sans-serif; }
 .ob-nav-indicator { display: grid; place-items: center; }
 .ob-nav-account { margin-top: auto; padding-top: 24px; border-top: 1px solid var(--ob-divider); display: grid; gap: 24px; }
 .ob-nav-account .ob-nav-account-trigger { min-height: 20px; justify-self: start; max-width: 100%; padding: 0; border-radius: 4px; text-align: start; color: var(--ob-on-surface); overflow-wrap: anywhere; }
@@ -130,6 +130,8 @@ body { margin: 0; background: var(--ob-surface); }
 @media (601px <= width <= 1100px) {
   .ob-navigation { flex-basis: 80px; align-items: center; padding: 16px 8px; }
   .ob-brand > span:not(.ob-nav-icon), .ob-nav-label, .ob-nav-account, .ob-navigation .ob-nav-create { display: none; }
+  .ob-navigation .ob-nav-account:has(.ob-nav-sign-in) { display: grid; width: 100%; padding: 4px 0; border-top: 0; }
+  .ob-navigation .ob-nav-sign-in { display: flex; padding: 0 4px; font-size: 12px; }
   .ob-brand .ob-nav-icon { margin: 0; }
 }
 @media (max-width: 600px) {

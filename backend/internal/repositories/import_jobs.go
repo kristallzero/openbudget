@@ -200,10 +200,10 @@ func (r *Repository) ImportMutation(ctx context.Context, userID int64, key strin
               INSERT INTO records(user_id,category_id,record_type,occurred_on,amount_minor,currency,description,position)
               SELECT $1,$2,$3,$4,$5,$6,$7,COALESCE(MAX(position),0)+1 FROM records WHERE user_id=$1 AND occurred_on=$4::date RETURNING id
             ), snapshot AS (
-              INSERT INTO record_conversion_snapshots(record_id,source_currency,source_amount_minor,source_precision,target_currency,rate,requested_date,effective_date,source,provenance,converted_minor)
-              SELECT id,$6,$5,$8,$9,$10,$11,$12,$13,$14,$15 FROM inserted
+              INSERT INTO record_conversion_snapshots(record_id,source_currency,source_amount_minor,source_precision,target_currency,rate,requested_date,effective_date,source,provenance,converted_minor,status)
+              SELECT id,$6,$5,$8,$9,NULLIF($10::text,'')::numeric,$11,NULLIF($12::text,'')::date,$13,$14,$15,$19 FROM inserted
             ) INSERT INTO record_provenance(record_id,user_id,source,source_account,source_id)
-              SELECT id,$1,$16,$17,$18 FROM inserted WHERE $16<>''`, userID, categoryID, row.RecordType, row.OccurredOn, units.String(), row.Currency, description, precision, snap.TargetCurrency, snap.Rate, snap.RequestedDate, snap.EffectiveDate, snap.Source, snap.Provenance, converted.String(), row.Source, row.SourceAccount, row.SourceID)
+              SELECT id,$1,$16,$17,$18 FROM inserted WHERE $16<>''`, userID, categoryID, row.RecordType, row.OccurredOn, units.String(), row.Currency, description, precision, snap.TargetCurrency, snap.Rate, snap.RequestedDate, snap.EffectiveDate, snap.Source, snap.Provenance, converted.String(), row.Source, row.SourceAccount, row.SourceID, snap.Status)
 
 			result.Added++
 		}

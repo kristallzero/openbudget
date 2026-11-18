@@ -13,17 +13,18 @@ import (
 )
 
 type Config struct {
-	Environment    string
-	HTTPHost       string
-	HTTPPort       int
-	LogLevel       string
-	DatabaseURL    string
-	JWTSecret      string
-	WebOrigin      string
-	CookieSameSite string
-	ImportMaxBytes int64
-	ImportMaxRows  int
-	TrustedProxies []string
+	Environment     string
+	HTTPHost        string
+	HTTPPort        int
+	LogLevel        string
+	DatabaseURL     string
+	JWTSecret       string
+	WebOrigin       string
+	CookieSameSite  string
+	ImportMaxBytes  int64
+	ImportMaxRows   int
+	TrustedProxies  []string
+	ExchangeBaseURL string
 }
 
 func Load() (Config, error) {
@@ -73,18 +74,24 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	exchangeBaseURL := envOrDefault("EXCHANGE_BASE_URL", "https://api.frankfurter.dev")
+	exchangeURL, err := url.Parse(exchangeBaseURL)
+	if err != nil || (exchangeURL.Scheme != "http" && exchangeURL.Scheme != "https") || exchangeURL.Hostname() == "" || exchangeURL.User != nil || exchangeURL.RawQuery != "" || exchangeURL.Fragment != "" {
+		return Config{}, fmt.Errorf("EXCHANGE_BASE_URL must be an HTTP URL without credentials, query parameters or fragment")
+	}
 	return Config{
-		Environment:    environment,
-		HTTPHost:       envOrDefault("HTTP_HOST", "0.0.0.0"),
-		HTTPPort:       port,
-		LogLevel:       envOrDefault("LOG_LEVEL", "info"),
-		DatabaseURL:    databaseURL,
-		JWTSecret:      secret,
-		WebOrigin:      webOrigin,
-		CookieSameSite: cookieSameSite,
-		ImportMaxBytes: importBytes,
-		ImportMaxRows:  importRows,
-		TrustedProxies: trustedProxies,
+		Environment:     environment,
+		HTTPHost:        envOrDefault("HTTP_HOST", "0.0.0.0"),
+		HTTPPort:        port,
+		LogLevel:        envOrDefault("LOG_LEVEL", "info"),
+		DatabaseURL:     databaseURL,
+		JWTSecret:       secret,
+		WebOrigin:       webOrigin,
+		CookieSameSite:  cookieSameSite,
+		ImportMaxBytes:  importBytes,
+		ImportMaxRows:   importRows,
+		TrustedProxies:  trustedProxies,
+		ExchangeBaseURL: exchangeBaseURL,
 	}, nil
 }
 

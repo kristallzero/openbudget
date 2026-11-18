@@ -36,32 +36,51 @@ func (s *Service) importPreparer(ctx context.Context, userID int64) (func(models
 			if _, e := time.Parse("2006-01-02", imported.RequestedDate); e != nil {
 				return nil, e
 			}
-			if _, e := time.Parse("2006-01-02", imported.EffectiveDate); e != nil {
-				return nil, e
-			}
 			requested, effective = imported.RequestedDate, imported.EffectiveDate
-			normalized, e := money.NormalizeRate(imported.Rate)
-			if e != nil {
-				return nil, e
+			if imported.Status == models.ConversionMissing {
+				if imported.Rate != "" || imported.EffectiveDate != "" || imported.SourceCurrency == imported.TargetCurrency {
+					return nil, fmt.Errorf("invalid missing conversion metadata")
+				}
+			} else {
+				if imported.Status != "" && (imported.Status != models.ConversionProvisional || imported.SourceCurrency == imported.TargetCurrency) {
+					return nil, fmt.Errorf("invalid conversion status")
+				}
+				if _, e := time.Parse("2006-01-02", imported.EffectiveDate); e != nil {
+					return nil, e
+				}
+				normalized, e := money.NormalizeRate(imported.Rate)
+				if e != nil {
+					return nil, e
+				}
+				imported.Rate = normalized
+				if imported.SourceCurrency == imported.TargetCurrency && imported.Rate != "1" {
+					return nil, fmt.Errorf("identity rate must equal one")
+				}
 			}
-			imported.Rate = normalized
-			if imported.SourceCurrency == imported.TargetCurrency && imported.Rate != "1" {
-				return nil, fmt.Errorf("identity rate must equal one")
-			}
-			expected, e := money.Convert(row.Amount, row.Currency, imported.TargetCurrency, imported.Rate)
+			expected, e := convertSnapshot(row.Amount, imported)
 			if e != nil || expected != imported.ConvertedAmount {
 				return nil, fmt.Errorf("conversion metadata does not reproduce total")
 			}
 		}
 		if manual == nil && hasImported && imported.TargetCurrency == target {
 			raw, _ := json.Marshal(imported)
-			imported.Source = "imported"
+			switch imported.Status {
+			case models.ConversionMissing:
+				imported.Source = "unavailable"
+			case models.ConversionProvisional:
+				imported.Source = "cached"
+			default:
+				imported.Source = "imported"
+			}
 			imported.Provenance = raw
 			return &imported, nil
 		}
 		rate, source := "", ""
 		var provenance json.RawMessage
 		if manual != nil {
+			if effective == "" {
+				effective = requested
+			}
 			if strings.ContainsAny(*manual, "eE") {
 				return nil, fmt.Errorf("invalid manual rate")
 			}
@@ -74,6 +93,15 @@ func (s *Service) importPreparer(ctx context.Context, userID int64) (func(models
 		} else {
 			obs, e := s.fx.Resolve(ctx, row.Currency, target, requested, today)
 			if e != nil {
+				if imported.Status != "" && row.Currency != target {
+					value, err := deferredSnapshot(row.Currency, target, row.OccurredOn, models.DeferredConversion{})
+					if err != nil {
+						return nil, err
+					}
+					value.SourceAmount, value.SourcePrecision = row.Amount, precision
+					value.ConvertedAmount, err = convertSnapshot(row.Amount, value)
+					return &value, err
+				}
 				return nil, nil
 			}
 			rate, source, effective, provenance = obs.Rate, obs.Source, obs.EffectiveDate, obs.Provenance

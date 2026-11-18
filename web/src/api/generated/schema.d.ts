@@ -545,6 +545,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/{record_id}/reconcile-rate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: components["parameters"]["RecordID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reconcile a deferred conversion using the exchange provider
+         * @description Returns the unchanged record if its rate is already confirmed or the provider has no eligible observation. After a lost response, reload the record to read the current version.
+         */
+        post: operations["reconcileRecordRate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/main-currency": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a reviewed offline reporting currency change
+         * @description Atomically applies to the reviewed history. Omitted rates remain pending reconciliation.
+         */
+        post: operations["syncMainCurrency"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the current account cursor or journal changes since a saved cursor
+         * @description Omit after to read the current cursor before and after a full download. Equal cursors bracket a consistent download. To update an existing copy, continue with the returned cursor while has_more is true. Apply the drained result and cursor together. Changes are scoped to the authenticated account, may coalesce repeated edits of one resource, and use null items for deletions. A category change carries its current name for any records that refer to it.
+         */
+        get: operations["getDesktopSyncChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/analytics/overview": {
         parameters: {
             query?: never;
@@ -718,6 +780,7 @@ export interface components {
             updated_at: string;
             /** @description Opaque content revision for conditional writes. */
             etag: string;
+            position?: components["schemas"]["ManualPosition"];
         };
         CategoryTree: {
             items: components["schemas"]["Category"][];
@@ -886,13 +949,19 @@ export interface components {
             source_amount: components["schemas"]["DecimalAmount"];
             source_precision: number;
             target_currency: string;
-            rate: components["schemas"]["Rate"];
+            /** @description Empty when no exchange rate is available. */
+            rate: components["schemas"]["Rate"] | "";
             /** Format: date */
             requested_date: string;
-            /** Format: date */
-            effective_date: string;
+            /** @description Actual observation date. Empty when no rate is available. */
+            effective_date: string | "";
             /** @enum {string} */
-            source: "identity" | "frankfurter" | "manual" | "imported";
+            source: "identity" | "frankfurter" | "manual" | "imported" | "cached" | "unavailable";
+            /**
+             * @description Omitted when the conversion has a confirmed rate.
+             * @enum {string}
+             */
+            status?: "provisional" | "missing";
             converted_amount: components["schemas"]["DecimalAmount"];
             provenance?: {
                 [key: string]: unknown;
@@ -915,6 +984,7 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             etag: string;
+            position?: components["schemas"]["ManualPosition"];
         };
         CreateRecordRequest: {
             category_id: components["schemas"]["ID"];
@@ -925,6 +995,7 @@ export interface components {
             description?: string | null;
             manual_rate?: components["schemas"]["Rate"];
             quote_token?: string;
+            deferred_conversion?: components["schemas"]["DeferredConversion"];
         };
         UpdateRecordRequest: {
             category_id?: components["schemas"]["ID"];
@@ -935,7 +1006,14 @@ export interface components {
             description?: string | null;
             manual_rate?: components["schemas"]["Rate"];
             quote_token?: string;
+            deferred_conversion?: components["schemas"]["DeferredConversion"];
             currency_change_confirmed?: boolean;
+        };
+        /** @description An empty object saves the original amount for later reconciliation. Supply both properties for a provisional cached rate. Exclusive with manual_rate and quote_token. */
+        DeferredConversion: {
+            rate?: components["schemas"]["Rate"];
+            /** Format: date */
+            effective_date?: string;
         };
         RecordsPage: {
             items: components["schemas"]["Record"][];
@@ -953,6 +1031,23 @@ export interface components {
             record: components["schemas"]["Record"];
             order_revision: string;
         };
+        /** @description Exact sibling or day position in manual order. */
+        ManualPosition: string;
+        /** @description Exact decimal server revision. Scoped to an account. */
+        SyncCursor: string;
+        DesktopSyncPage: {
+            cursor: components["schemas"]["SyncCursor"];
+            has_more: boolean;
+            record_order_revision: string;
+            category_order_revision: string;
+            changes: {
+                /** @enum {string} */
+                kind: "records" | "categories";
+                id: components["schemas"]["ID"];
+                position: components["schemas"]["ManualPosition"] | null;
+                item: components["schemas"]["Record"] | components["schemas"]["Category"] | null;
+            }[];
+        };
         ReportSummary: {
             income: components["schemas"]["MoneyAmount"];
             expense: components["schemas"]["MoneyAmount"];
@@ -965,6 +1060,10 @@ export interface components {
             /** Format: date */
             date_to: string | null;
             summary: components["schemas"]["ReportSummary"];
+            /** @description Foreign transactions omitted from reporting-currency totals because no rate is available. */
+            missing_count?: number;
+            /** @description Transactions included with a provisional cached rate. */
+            provisional_count?: number;
             buckets: (components["schemas"]["ReportSummary"] & {
                 /** Format: date */
                 start: string;
@@ -1956,6 +2055,88 @@ export interface operations {
                     "application/json": components["schemas"]["RecordMoveResult"];
                 };
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    reconcileRecordRate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                record_id: components["parameters"]["RecordID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Record"];
+            412: components["responses"]["Error"];
+            428: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    syncMainCurrency: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    source_currency: string;
+                    target_currency: string;
+                    /** @description SHA-256 of ascending record IDs and their ETags, formatted as ID colon ETag newline. */
+                    record_revision: string;
+                    rates: {
+                        id: components["schemas"]["ID"];
+                        manual_rate?: string;
+                        deferred_conversion?: components["schemas"]["DeferredConversion"];
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Main currency and conversions saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            412: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getDesktopSyncChanges: {
+        parameters: {
+            query?: {
+                after?: components["schemas"]["SyncCursor"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Change page or current cursor. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesktopSyncPage"];
+                };
+            };
+            409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

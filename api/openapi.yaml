@@ -17,6 +17,7 @@ tags:
   - name: Account
   - name: Categories
   - name: Records
+  - name: Sync
   - name: Analytics
 security:
   - bearerAuth: []
@@ -424,6 +425,73 @@ paths:
       responses:
         '200': {description: Moved record and ordering revision., headers: {ETag: {schema: {type: string}}}, content: {application/json: {schema: {$ref: '#/components/schemas/RecordMoveResult'}}}}
         default: {$ref: '#/components/responses/Error'}
+  /records/{record_id}/reconcile-rate:
+    parameters: [{$ref: '#/components/parameters/RecordID'}]
+    post:
+      tags: [Records]
+      operationId: reconcileRecordRate
+      summary: Reconcile a deferred conversion using the exchange provider
+      description: Returns the unchanged record if its rate is already confirmed or the provider has no eligible observation. After a lost response, reload the record to read the current version.
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      responses:
+        '200': {$ref: '#/components/responses/Record'}
+        '412': {$ref: '#/components/responses/Error'}
+        '428': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /sync/main-currency:
+    post:
+      tags: [Account]
+      operationId: syncMainCurrency
+      summary: Apply a reviewed offline reporting currency change
+      description: Atomically applies to the reviewed history. Omitted rates remain pending reconciliation.
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source_currency, target_currency, record_revision, rates]
+              properties:
+                source_currency: {type: string, pattern: '^[A-Z]{3}$'}
+                target_currency: {type: string, pattern: '^[A-Z]{3}$'}
+                record_revision:
+                  type: string
+                  pattern: '^[a-f0-9]{64}$'
+                  description: SHA-256 of ascending record IDs and their ETags, formatted as ID colon ETag newline.
+                rates:
+                  type: array
+                  items:
+                    type: object
+                    required: [id]
+                    properties:
+                      id: {$ref: '#/components/schemas/ID'}
+                      manual_rate: {type: string}
+                      deferred_conversion: {$ref: '#/components/schemas/DeferredConversion'}
+      responses:
+        '204': {description: Main currency and conversions saved.}
+        '412': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /sync/changes:
+    get:
+      tags: [Sync]
+      operationId: getDesktopSyncChanges
+      summary: Get the current account cursor or journal changes since a saved cursor
+      description: >
+        Omit after to read the current cursor before and after a full download.
+        Equal cursors bracket a consistent download. To update an existing copy,
+        continue with the returned cursor while has_more is true. Apply the drained
+        result and cursor together. Changes are scoped to the authenticated account,
+        may coalesce repeated edits of one resource, and use null items for deletions.
+        A category change carries its current name for any records that refer to it.
+      parameters:
+        - {name: after, in: query, schema: {$ref: '#/components/schemas/SyncCursor'}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 1000}}
+      responses:
+        '200': {description: Change page or current cursor., content: {application/json: {schema: {$ref: '#/components/schemas/DesktopSyncPage'}}}}
+        '409': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
   /analytics/overview:
     get:
       tags: [Analytics]
@@ -645,6 +713,7 @@ components:
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         etag: {type: string, description: Opaque content revision for conditional writes.}
+        position: {$ref: '#/components/schemas/ManualPosition'}
     CategoryTree:
       {type: object, required: [items, order_revision], properties: {items: {type: array, items: {$ref: '#/components/schemas/Category'}}, order_revision: {type: string}}}
     CategoryMove:
@@ -789,10 +858,11 @@ components:
         source_amount: {$ref: '#/components/schemas/DecimalAmount'}
         source_precision: {type: integer, minimum: 0, maximum: 3}
         target_currency: {type: string}
-        rate: {$ref: '#/components/schemas/Rate'}
+        rate: {oneOf: [{$ref: '#/components/schemas/Rate'}, {const: ''}], description: Empty when no exchange rate is available.}
         requested_date: {type: string, format: date}
-        effective_date: {type: string, format: date}
-        source: {type: string, enum: [identity, frankfurter, manual, imported]}
+        effective_date: {anyOf: [{type: string, format: date}, {const: ''}], description: Actual observation date. Empty when no rate is available.}
+        source: {type: string, enum: [identity, frankfurter, manual, imported, cached, unavailable]}
+        status: {type: string, enum: [provisional, missing], description: Omitted when the conversion has a confirmed rate.}
         converted_amount: {$ref: '#/components/schemas/DecimalAmount'}
         provenance: {oneOf: [{type: array, items: {type: object, additionalProperties: true}}, {type: object, additionalProperties: true}]}
     Record:
@@ -810,6 +880,7 @@ components:
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         etag: {type: string}
+        position: {$ref: '#/components/schemas/ManualPosition'}
     CreateRecordRequest:
       type: object
       additionalProperties: false
@@ -822,6 +893,7 @@ components:
         description: {type: [string, 'null'], maxLength: 128}
         manual_rate: {$ref: '#/components/schemas/Rate'}
         quote_token: {type: string}
+        deferred_conversion: {$ref: '#/components/schemas/DeferredConversion'}
     UpdateRecordRequest:
       type: object
       additionalProperties: false
@@ -834,7 +906,18 @@ components:
         description: {type: [string, 'null'], maxLength: 128}
         manual_rate: {$ref: '#/components/schemas/Rate'}
         quote_token: {type: string}
+        deferred_conversion: {$ref: '#/components/schemas/DeferredConversion'}
         currency_change_confirmed: {type: boolean}
+    DeferredConversion:
+      type: object
+      additionalProperties: false
+      description: An empty object saves the original amount for later reconciliation. Supply both properties for a provisional cached rate. Exclusive with manual_rate and quote_token.
+      dependentRequired:
+        rate: [effective_date]
+        effective_date: [rate]
+      properties:
+        rate: {$ref: '#/components/schemas/Rate'}
+        effective_date: {type: string, format: date}
     RecordsPage:
       {type: object, required: [items, next_cursor, order_revision], properties: {items: {type: array, items: {$ref: '#/components/schemas/Record'}}, next_cursor: {type: [string, 'null']}, order_revision: {type: string}}}
     RecordMove:
@@ -848,6 +931,26 @@ components:
         order_revision: {type: string}
     RecordMoveResult:
       {type: object, required: [record, order_revision], properties: {record: {$ref: '#/components/schemas/Record'}, order_revision: {type: string}}}
+    ManualPosition: {type: string, pattern: '^-?[0-9]+$', description: Exact sibling or day position in manual order.}
+    SyncCursor: {type: string, pattern: '^(0|[1-9][0-9]*)$', description: Exact decimal server revision. Scoped to an account.}
+    DesktopSyncPage:
+      type: object
+      required: [cursor, has_more, record_order_revision, category_order_revision, changes]
+      properties:
+        cursor: {$ref: '#/components/schemas/SyncCursor'}
+        has_more: {type: boolean}
+        record_order_revision: {type: string}
+        category_order_revision: {type: string}
+        changes:
+          type: array
+          items:
+            type: object
+            required: [kind, id, position, item]
+            properties:
+              kind: {type: string, enum: [records, categories]}
+              id: {$ref: '#/components/schemas/ID'}
+              position: {oneOf: [{$ref: '#/components/schemas/ManualPosition'}, {type: 'null'}]}
+              item: {oneOf: [{$ref: '#/components/schemas/Record'}, {$ref: '#/components/schemas/Category'}, {type: 'null'}]}
     ReportSummary:
       {type: object, required: [income, expense, net], properties: {income: {$ref: '#/components/schemas/MoneyAmount'}, expense: {$ref: '#/components/schemas/MoneyAmount'}, net: {type: string}}}
     OverviewReport:
@@ -858,6 +961,8 @@ components:
         date_from: {type: [string, 'null'], format: date}
         date_to: {type: [string, 'null'], format: date}
         summary: {$ref: '#/components/schemas/ReportSummary'}
+        missing_count: {type: integer, minimum: 0, description: Foreign transactions omitted from reporting-currency totals because no rate is available.}
+        provisional_count: {type: integer, minimum: 0, description: Transactions included with a provisional cached rate.}
         buckets:
           type: array
           items: {allOf: [{$ref: '#/components/schemas/ReportSummary'}, {type: object, required: [start, end], properties: {start: {type: string, format: date}, end: {type: string, format: date}}}]}

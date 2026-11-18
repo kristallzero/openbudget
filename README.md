@@ -88,10 +88,15 @@ npm --prefix web run generate:api
 
 Run `npm --prefix web run check:api` to verify that the generated types are current.
 
-During `0.1.0-dev`, the contract and initial SQL may change incompatibly. Use a
-fresh development database for the current schema; old development data does
-not require an upgrade migration. Compatibility support begins with completed
-`0.1.0`.
+### Desktop app
+
+The Electron client reuses the web interface and supports local transactions
+and reports from its first launch. See the [desktop build and run
+instructions](desktop/README.md) and [synchronization rules](docs/desktop-sync.md).
+
+During `0.1.0-dev`, the API contract may change incompatibly. Apply the
+versioned database migrations when updating the server. API compatibility
+support begins with completed `0.1.0`.
 
 ### Server and file settings
 

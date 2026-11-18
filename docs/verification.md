@@ -132,3 +132,28 @@ cookie contract. These were transport prototypes. iOS and release packages
 still require platform acceptance. Emulated Chromium touch passed sign-in,
 journal navigation, opening a transaction draft, applying a date and opening
 Settings at 390 CSS px. Physical touch remains unverified.
+
+## Packaged desktop
+
+Verification date: 2026-11-18. The macOS Apple Silicon app ran against an
+isolated Docker Compose stack. Computer Use exercised sign-in, journal
+navigation, category selection, transaction creation and editing, and opening
+the synchronization dialog. The packaged app restarted while disconnected and
+recovered both pending writes from encrypted storage.
+
+After reconnecting, the new transaction appeared exactly once in a second
+client. An edit to the same existing transaction from that client was kept
+on the server. The desktop dialog displayed both versions and retained the
+local change for review. The API smoke suite also passed through Nginx.
+An Electron smoke check verified that an app-owned CSV download reaches
+Electron's download handler and writes the expected file.
+
+The 1440 px dark Overview and journal and the light Russian transaction form
+were checked against their Figma references. The synchronization control
+occupies the desktop account area. The Russian form heading differs between
+the design and shared implementation (Данные операции and Детали операции).
+
+The desktop unit suite covers protected storage, the IPC boundary, request
+replay, account isolation, dependent operations, and conflicts. Web unit
+tests cover conflict confirmation. Unsigned macOS ARM64, Windows x64 and
+Linux x64 installers were built. Native GUI verification covered macOS.

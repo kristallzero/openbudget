@@ -26,6 +26,9 @@ func (s *Service) CurrencyJobMutation(ctx context.Context, userID int64, key str
 	today := time.Now().In(loc).Format("2006-01-02")
 	out, err := s.repo.CurrencyJobMutation(ctx, userID, key, fingerprint, action, func(record models.JournalRecord, target string, manual *string) (*models.ConversionSnapshot, error) {
 		rate, source, requested, effective := "", "", record.Conversion.RequestedDate, record.Conversion.EffectiveDate
+		if record.Conversion.Status != "" {
+			requested, effective = record.OccurredOn, record.OccurredOn
+		}
 		var provenance json.RawMessage
 		if manual != nil {
 			if strings.ContainsAny(*manual, "eE") {

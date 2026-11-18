@@ -66,9 +66,21 @@ func (s *Service) JournalMutation(ctx context.Context, userID int64, key string,
 		if currencyChanged && !input.CurrencyChangeConfirmed {
 			return models.JournalPrepared{}, apperrors.New(apperrors.Validation, "Currency change requires confirmation.")
 		}
-		needsRate := current == nil || currencyChanged || input.ManualRate != nil || input.QuoteToken != nil
+		deferred := input.DeferredConversion
+		if deferred != nil && (input.ManualRate != nil || input.QuoteToken != nil) {
+			return models.JournalPrepared{}, apperrors.New(apperrors.Validation, "Specify only one exchange rate source.")
+		}
+		if deferred != nil && v.Currency == target {
+			return models.JournalPrepared{}, apperrors.New(apperrors.Validation, "A same-currency transaction does not need a deferred exchange rate.")
+		}
+		needsRate := current == nil || currencyChanged || input.ManualRate != nil || input.QuoteToken != nil || deferred != nil
 		changedSnapshot := needsRate || current != nil && v.Amount != current.Amount
-		if needsRate {
+		if deferred != nil {
+			v.Conversion, e = deferredSnapshot(v.Currency, target, v.OccurredOn, *deferred)
+			if e != nil {
+				return models.JournalPrepared{}, e
+			}
+		} else if needsRate {
 			var rate, source, requested, effective string
 			var provenance json.RawMessage
 			if input.ManualRate != nil && input.QuoteToken != nil {
@@ -106,7 +118,7 @@ func (s *Service) JournalMutation(ctx context.Context, userID int64, key string,
 			v.Conversion = models.ConversionSnapshot{SourceCurrency: v.Currency, TargetCurrency: target, Rate: rate, RequestedDate: requested, EffectiveDate: effective, Source: source, Provenance: provenance}
 		}
 		if changedSnapshot {
-			converted, e := money.Convert(v.Amount, v.Currency, v.Conversion.TargetCurrency, v.Conversion.Rate)
+			converted, e := convertSnapshot(v.Amount, v.Conversion)
 			if e != nil {
 				return models.JournalPrepared{}, apperrors.New(apperrors.Validation, "Conversion exceeds supported precision or range.")
 			}
@@ -120,6 +132,85 @@ func (s *Service) JournalMutation(ctx context.Context, userID int64, key string,
 		return models.JournalPrepared{Record: v, SnapshotChanged: changedSnapshot}, nil
 	})
 	return out, translateStoreError(err, "Record")
+}
+
+func deferredSnapshot(currency, target, date string, request models.DeferredConversion) (models.ConversionSnapshot, error) {
+	value := models.ConversionSnapshot{SourceCurrency: currency, TargetCurrency: target, RequestedDate: date}
+	if request.Rate == nil && request.EffectiveDate == nil {
+		value.Status, value.Source = models.ConversionMissing, "unavailable"
+		return value, nil
+	}
+	if request.Rate == nil || request.EffectiveDate == nil || strings.ContainsAny(*request.Rate, "eE") {
+		return value, apperrors.New(apperrors.Validation, "A cached exchange rate requires a positive rate and its observation date.")
+	}
+	rate, rateErr := money.NormalizeRate(*request.Rate)
+	_, dateErr := time.Parse("2006-01-02", *request.EffectiveDate)
+	if rateErr != nil || dateErr != nil {
+		return value, apperrors.New(apperrors.Validation, "Invalid cached exchange rate or observation date.")
+	}
+	value.Status, value.Source = models.ConversionProvisional, "cached"
+	value.Rate, value.EffectiveDate = rate, *request.EffectiveDate
+	return value, nil
+}
+
+func convertSnapshot(amount string, conversion models.ConversionSnapshot) (string, error) {
+	if conversion.Status == models.ConversionMissing {
+		precision, ok := money.Precision(conversion.TargetCurrency)
+		if !ok {
+			return "", fmt.Errorf("invalid reporting currency")
+		}
+		return money.FormatUnits(new(big.Int), precision), nil
+	}
+	return money.Convert(amount, conversion.SourceCurrency, conversion.TargetCurrency, conversion.Rate)
+}
+
+func (s *Service) ReconcileJournalRate(ctx context.Context, userID, id int64, tag string) (models.JournalRecord, error) {
+	record, err := s.JournalDetail(ctx, userID, id)
+	if err != nil {
+		return record, err
+	}
+	if record.ETag != tag {
+		return record, apperrors.New(apperrors.PreconditionFailed, "The record has changed. Reload and retry.")
+	}
+	if record.Conversion.Status == "" {
+		return record, nil
+	}
+	account, err := s.Account(ctx, userID)
+	if err != nil {
+		return record, err
+	}
+	loc, err := time.LoadLocation(account.Preferences.Timezone)
+	if err != nil {
+		return record, err
+	}
+	target := account.Preferences.MainCurrency
+	observation, err := s.fx.ResolveForReconciliation(ctx, record.Currency, target, record.OccurredOn, time.Now().In(loc).Format("2006-01-02"))
+	if err != nil {
+		// The source amount and any provisional conversion are already persisted.
+		return record, nil
+	}
+	out, err := s.repo.JournalMutation(ctx, userID, "", nil, models.JournalAction{Operation: "reconcile-rate", ID: id, ETag: tag},
+		func(current *models.JournalRecord, lockedTarget, _ string, _ int64) (models.JournalPrepared, error) {
+			if lockedTarget != target || current.Conversion.Status == "" {
+				return models.JournalPrepared{}, apperrors.New(apperrors.PreconditionFailed, "The exchange rate context changed. Reload and retry.")
+			}
+			result := *current
+			converted, err := money.Convert(result.Amount, result.Currency, lockedTarget, observation.Rate)
+			if err != nil {
+				return models.JournalPrepared{}, apperrors.New(apperrors.Validation, "Conversion exceeds supported precision or range.")
+			}
+			result.Conversion = models.ConversionSnapshot{
+				SourceCurrency: result.Currency, SourceAmount: result.Amount, SourcePrecision: current.Conversion.SourcePrecision,
+				TargetCurrency: lockedTarget, Rate: observation.Rate, RequestedDate: observation.RequestedDate,
+				EffectiveDate: observation.EffectiveDate, Source: observation.Source, Provenance: observation.Provenance,
+				ConvertedAmount: converted,
+			}
+			return models.JournalPrepared{Record: result, SnapshotChanged: true}, nil
+		})
+	if err != nil {
+		return record, translateStoreError(err, "Record")
+	}
+	return *out.Record, nil
 }
 
 func (s *Service) JournalList(ctx context.Context, userID int64, filter models.JournalFilters, limit int, cursor string) (models.JournalPage, error) {

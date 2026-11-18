@@ -32,18 +32,24 @@ The Go API, PostgreSQL schema, OpenAPI contract and generated web types evolve
 with these vertical slices. Existing API CRUD, filters, cursor pagination,
 server analytics and secure session mechanisms are reused where applicable.
 
-During `0.1.0-dev`, breaking changes may be made within `/api/v1`. Backward
-compatibility support begins with the completed `0.1.0` release. Development
-data is disposable; there is no legacy-data upgrade flow for this delivery.
+During `0.1.0-dev`, breaking changes may be made within `/api/v1`. API
+backward compatibility support begins with the completed `0.1.0` release.
+Database schema changes use numbered migrations.
+
+## Desktop delivery
+
+- Electron for Windows, macOS and Linux reuses the web interface and shared API.
+- Local journal and reports from first launch, optional account sync,
+  deferred currency reconciliation, and user-reviewed conflicts.
+  See [desktop synchronization](docs/desktop-sync.md).
 
 ## Later clients and capabilities
 
 - Android: Kotlin with Jetpack Compose Material 3.
 - iOS: SwiftUI and an owned UI kit using the shared design tokens.
-- Windows, macOS and Linux: Electron reusing the web interface.
 - Password recovery, account deletion, connected-device management and
   recurring transactions require separate implementation scope.
-- Live synchronization and offline editing remain deferred.
+- Offline editing on other clients and server-pushed updates remain deferred.
 
-The current delivery does not include native client projects or packages,
-CI/CD, deployment work, server-managed announcements or unrelated features.
+The current delivery does not include native mobile projects or packages,
+CI/CD, deployment work or server-managed announcements.

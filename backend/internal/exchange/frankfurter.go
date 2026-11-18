@@ -45,6 +45,15 @@ func New(baseURL string, client *http.Client) *Client {
 
 // Resolve accepts only observations within the inclusive seven-day lookback and never looks ahead.
 func (c *Client) Resolve(ctx context.Context, base, target, requested, today string) (Observation, error) {
+	return c.resolve(ctx, base, target, requested, today, false)
+}
+
+// ResolveForReconciliation avoids freezing a fallback before the requested date has passed.
+func (c *Client) ResolveForReconciliation(ctx context.Context, base, target, requested, today string) (Observation, error) {
+	return c.resolve(ctx, base, target, requested, today, true)
+}
+
+func (c *Client) resolve(ctx context.Context, base, target, requested, today string, reconcile bool) (Observation, error) {
 	date, err := time.Parse("2006-01-02", requested)
 	if err != nil {
 		return Observation{}, fmt.Errorf("invalid requested date")
@@ -62,6 +71,9 @@ func (c *Client) Resolve(ctx context.Context, base, target, requested, today str
 	if base == target {
 		return Observation{Rate: "1", RequestedDate: requested, EffectiveDate: requested, Source: "identity"}, nil
 	}
+	if reconcile && date.After(now) {
+		return Observation{}, fmt.Errorf("published rate unavailable for future date")
+	}
 	if now.Before(date.AddDate(0, 0, -7)) {
 		return Observation{}, fmt.Errorf("no published rate within seven days")
 	}
@@ -69,7 +81,7 @@ func (c *Client) Resolve(ctx context.Context, base, target, requested, today str
 	c.mu.Lock()
 	cached, ok := c.cache[key]
 	c.mu.Unlock()
-	if ok {
+	if ok && (!reconcile || cached.EffectiveDate == requested) {
 		return cached, nil
 	}
 	endDate := requested
@@ -99,6 +111,9 @@ func (c *Client) Resolve(ctx context.Context, base, target, requested, today str
 	for _, row := range rows {
 		d, e := time.Parse("2006-01-02", row.Date)
 		if e != nil || d.After(date) || d.After(now) || d.Before(date.AddDate(0, 0, -7)) || row.Base != base || row.Quote != target {
+			continue
+		}
+		if reconcile && !date.Before(now) && !d.Equal(date) {
 			continue
 		}
 		rate, e := money.NormalizeRate(row.Rate.String())

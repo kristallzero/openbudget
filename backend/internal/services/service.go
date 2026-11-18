@@ -69,6 +69,8 @@ type ImportStore interface {
 }
 type Store interface {
 	ImportStore
+	DesktopSyncChanges(context.Context, int64, *int64, int) (models.DesktopSyncPage, error)
+	ApplySyncCurrency(context.Context, int64, string, []byte, models.SyncCurrencyChange, func(models.JournalRecord, models.SyncCurrencyRate) (models.ConversionSnapshot, error)) error
 	ExportSourceID(context.Context) (string, error)
 	ExportSourceIdentities(context.Context, int64, []int64) (map[int64]models.PortableIdentity, error)
 	CurrencyJobStore
@@ -86,7 +88,11 @@ type Service struct {
 }
 
 func New(repo Store, secret string) *Service {
-	return &Service{repo: repo, secret: []byte(secret), fx: exchange.New("https://api.frankfurter.dev", nil)}
+	return NewWithExchange(repo, secret, exchange.New("https://api.frankfurter.dev", nil))
+}
+
+func NewWithExchange(repo Store, secret string, client *exchange.Client) *Service {
+	return &Service{repo: repo, secret: []byte(secret), fx: client}
 }
 
 func translateStoreError(err error, resource string) error {

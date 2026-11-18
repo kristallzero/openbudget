@@ -1,0 +1,38 @@
+appId: io.github.kristallzero.openbudget
+productName: OpenBudget
+asar: true
+directories:
+  output: release
+files:
+  - main.cjs
+  - preload.cjs
+  - boundary.cjs
+  - secure-store.cjs
+  - sync.cjs
+  - local-budget.cjs
+  - local-files.cjs
+  - local-file-jobs.cjs
+  - local-operations.cjs
+  - merge-budget.cjs
+  - "!*.test.cjs"
+extraResources:
+  - from: ../web/dist-desktop
+    to: renderer
+  - from: build/default-server.json
+    to: default-server.json
+  - from: ../LICENSE
+    to: LICENSE
+mac:
+  category: public.app-category.finance
+  target:
+    - dmg
+    - zip
+win:
+  target:
+    - nsis
+linux:
+  category: Finance
+  executableName: openbudget
+  syncDesktopName: true
+  target:
+    - AppImage

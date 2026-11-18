@@ -2,9 +2,11 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { buildVersion } from "./buildVersion";
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  base: mode === "desktop" ? "./" : "/",
   plugins: [react(), buildVersion("0.1.0-dev")],
   build: {
+    outDir: mode === "desktop" ? "dist-desktop" : "dist",
     rollupOptions: {
       output: {
         manualChunks: {
@@ -20,4 +22,4 @@ export default defineConfig({
     port: 5173,
     proxy: { "/api": "http://localhost:8080", "/health": "http://localhost:8080" },
   },
-});
+}));

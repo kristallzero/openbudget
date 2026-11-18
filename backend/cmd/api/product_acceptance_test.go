@@ -17,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kristallzero/openbudget/backend/internal/config"
+	"github.com/kristallzero/openbudget/backend/internal/exchange"
 	"github.com/kristallzero/openbudget/backend/internal/handlers"
 	"github.com/kristallzero/openbudget/backend/internal/models"
 	"github.com/kristallzero/openbudget/backend/internal/portability"
@@ -32,6 +33,10 @@ type productHTTP struct {
 }
 
 func newProductHTTP(t *testing.T) *productHTTP {
+	return newProductHTTPWithExchange(t, exchange.New("https://api.frankfurter.dev", nil))
+}
+
+func newProductHTTPWithExchange(t *testing.T, rates *exchange.Client) *productHTTP {
 	t.Helper()
 	url := os.Getenv("TEST_HTTP_DATABASE_URL")
 	if url == "" {
@@ -47,7 +52,7 @@ func newProductHTTP(t *testing.T) *productHTTP {
 	}
 	t.Cleanup(pool.Close)
 	repo := repositories.New(pool)
-	svc := services.New(repo, "http-acceptance-synthetic-secret-at-least-32-characters")
+	svc := services.NewWithExchange(repo, "http-acceptance-synthetic-secret-at-least-32-characters", rates)
 	api := handlers.NewAPI(svc, false, "lax", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	api.ImportMaxBytes = 10 << 20
 	api.ImportMaxRows = 10000

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { APIError, changeCurrencyJob, createCurrencyJob, currencyJobCreateKey, getAccount, getCurrencyJob, getCurrencyJobByKey, getServerAddress, resolveCurrencyJobRow } from "../../api/client";
 import type { Account, CurrencyJob } from "../../api/client";
+import { getDesktopBridge } from "../../api/desktop";
 import { displayDate } from "../../components/DateInput";
 import { DraftGuard } from "../../components/DraftGuard";
 import { Button, Field, PageHeading, SelectField } from "../../components/ui";
@@ -85,7 +86,7 @@ export function CurrencySettings({ account, onAccountChange }: { account: Accoun
     onError: (error) => fail("prepare", error),
   });
   const change = useMutation({
-    mutationFn: ({ value, action }: { value: CurrencyJob; action: ChangeAction }) => changeCurrencyJob(account, value, action),
+    mutationFn: ({ value, action, allowMissing }: { value: CurrencyJob; action: ChangeAction; allowMissing?: boolean }) => changeCurrencyJob(account, value, action, allowMissing),
     onMutate: () => setIssue(undefined),
     onSuccess: setJob,
     onError: (error, { action }) => fail(action, error),
@@ -169,7 +170,12 @@ export function CurrencySettings({ account, onAccountChange }: { account: Accoun
   }, [title]);
 
   const cancelJobButton = <Button className="ob-currency-text-button" isDisabled={pending} onPress={cancel}>{t("Cancel", "Отмена")}</Button>;
-  const blockedApply = <Button className="ob-button-filled ob-currency-compact" isDisabled>{t("Apply change", "Применить изменение")}</Button>;
+  const allowMissing = Boolean(getDesktopBridge() && job?.etag.startsWith('"local-currency-') && !job.stale &&
+    job.missing_count > 0 && job.approval_count === 0);
+  const blockedApply = allowMissing && job ? <Button className="ob-button-filled ob-currency-compact" isDisabled={pending}
+    onPress={() => change.mutate({ value: job, action: "apply", allowMissing: true })}>
+    {t("Apply with missing rates", "Применить без недостающих курсов")}
+  </Button> : <Button className="ob-button-filled ob-currency-compact" isDisabled>{t("Apply change", "Применить изменение")}</Button>;
   const checkStatus = <Button className="ob-button-filled" isDisabled={pending} onPress={() => recover.mutate()}>{t("Check change status", "Проверить статус изменения")}</Button>;
 
   const renderPanel = () => {
@@ -294,7 +300,9 @@ export function CurrencySettings({ account, onAccountChange }: { account: Accoun
       <p className="ob-currency-emphasis">{pair}</p>
       <p>{t(`Entire history · ${job.rows.length} saved transactions`, `Вся история · операций: ${job.rows.length}`)}</p>
       <p>{t(`${verifiedCount} rates ready · ${job.approval_count} manual rate${job.approval_count === 1 ? " requires" : "s require"} approval · ${job.missing_count} historical rate${job.missing_count === 1 ? "" : "s"} missing`, `Курсов проверено: ${verifiedCount} · Требуется подтверждений: ${job.approval_count} · Недоступно исторических курсов: ${job.missing_count}`)}</p>
-      <p>{t("The current main currency stays active until every affected transaction has a verified rate.", "Текущая основная валюта действует, пока не проверены курсы всех затронутых операций.")}</p>
+      <p>{allowMissing
+        ? t("Transactions without a rate keep their original amounts. They will enter the combined totals when a rate is available.", "Операции без курса сохранят исходные суммы. В сводные итоги они войдут после появления курса.")
+        : t("The current main currency stays active until every affected transaction has a verified rate.", "Текущая основная валюта действует, пока не проверены курсы всех затронутых операций.")}</p>
       <Button className="ob-button-filled" isDisabled={pending || Boolean(job.stale)} onPress={() => setStep("rates")}>{t("Review rates", "Проверить курсы")}</Button>
       {blockedApply}
       {cancelJobButton}

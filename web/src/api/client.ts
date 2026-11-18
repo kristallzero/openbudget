@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import createClient from "openapi-fetch";
 
+import { getDesktopBridge, requestAPI } from "./desktop";
 import type { components, paths } from "./generated/schema";
 
 export type Account = components["schemas"]["Account"];
@@ -44,7 +45,7 @@ let serverGeneration = 0;
 const serverStorageKey = "openbudget.server";
 
 export function getDefaultServerAddress(): string {
-  const configured = import.meta.env.VITE_API_BASE_URL;
+  const configured = getDesktopBridge()?.defaultServer || import.meta.env.VITE_API_BASE_URL;
   if (!configured) return window.location.origin;
   try {
     const url = new URL(configured);
@@ -65,6 +66,9 @@ export function setServerAddress(address: string): void {
   const url = new URL(address);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
     throw new Error("Enter a server origin, including http:// or https://.");
+  }
+  if (getDesktopBridge() && url.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    throw new Error("Use HTTPS, or HTTP on localhost.");
   }
   const normalized = url.origin;
   if (normalized === getServerAddress()) return;
@@ -88,10 +92,12 @@ function rememberToken(token: string | undefined) {
 async function refreshAccessToken(): Promise<string | undefined> {
   if (!refreshPromise) {
     const generation = serverGeneration;
-    const request = fetch(`${getServerAddress()}/api/v1/auth/refresh`, {
+    const init: RequestInit = {
       method: "POST",
       credentials: "include",
-    })
+    };
+    const url = `${getServerAddress()}/api/v1/auth/refresh`;
+    const request = (getDesktopBridge() ? requestAPI(new Request(url, init)) : fetch(url, init))
       .then(async (response) => {
         if (!response.ok) return undefined;
         const body = (await response.json()) as TokenResponse;
@@ -116,7 +122,7 @@ async function authenticatedFetch(input: Request): Promise<Response> {
     request.headers.set("Authorization", `Bearer ${accessToken}`);
   }
   const retry = request.clone();
-  const response = await fetch(request);
+  const response = await requestAPI(request);
   requireCurrentGeneration(generation);
   if (response.status !== 401 || isAuthenticationRequest || !refreshAllowed) return response;
 
@@ -128,7 +134,7 @@ async function authenticatedFetch(input: Request): Promise<Response> {
     return response;
   }
   retry.headers.set("Authorization", `Bearer ${refreshed}`);
-  const retried = await fetch(retry);
+  const retried = await requestAPI(retry);
   requireCurrentGeneration(generation);
   return retried;
 }
@@ -151,11 +157,24 @@ async function checked<T>(request: Promise<T>): Promise<T> {
 
 function unwrap<T>(result: { data?: T; error?: ErrorResponse; response: Response }): T {
   if (result.response.ok) return result.data as T;
+  const code = result.error?.error?.code ?? "REQUEST_FAILED";
   throw new APIError(
-    result.error?.error?.message ?? "Request failed.",
+    desktopError(code) ?? result.error?.error?.message ?? "Request failed.",
     result.response.status,
-    result.error?.error?.code ?? "REQUEST_FAILED",
+    code,
   );
+}
+
+function desktopError(code: string): string | undefined {
+  if (!getDesktopBridge() || document.documentElement.lang !== "ru") return;
+  switch (code) {
+    case "DESKTOP_OFFLINE": return "Для этого действия нужно подключение к серверу.";
+    case "DESKTOP_RATE_ONLINE": return "Подключитесь к серверу, чтобы изменить сумму или курс этой операции.";
+    case "DESKTOP_PENDING_CHANGES": return "Сначала синхронизируйте локальные изменения или разберите конфликты.";
+    case "DESKTOP_PENDING_LOGOUT": return "Перед выходом синхронизируйте локальные изменения или разберите конфликты.";
+    case "DESKTOP_CURSOR_CHANGED": return "Список операций изменился. Обновите первую страницу.";
+    case "DESKTOP_SERVER_CHANGED": return "Сервер изменился. Обновите данные и повторите действие.";
+  }
 }
 
 export async function restoreSession(): Promise<Account | undefined> {
@@ -408,8 +427,19 @@ export async function resolveCurrencyJobRow(account: Account, job: CurrencyJob, 
   const result = unwrap(await checked(client.PATCH("/currency-jobs/{job_id}/records/{record_id}", { body, params: { path: { job_id: job.id, record_id: recordID }, header: { "If-Match": job.etag, "Idempotency-Key": key } } })));
   localStorage.removeItem(identity); return result;
 }
-export async function changeCurrencyJob(account: Account, job: CurrencyJob, action: "refresh" | "apply" | "cancel"): Promise<CurrencyJob> {
-  const [identity, key] = currencyWriteKey(account, action, { job: job.id, etag: job.etag });
+export async function changeCurrencyJob(account: Account, job: CurrencyJob, action: "refresh" | "apply" | "cancel", allowMissing = false): Promise<CurrencyJob> {
+  const deferred = allowMissing && action === "apply" && getDesktopBridge();
+  const [identity, key] = currencyWriteKey(account, action, { job: job.id, etag: job.etag, ...(deferred ? { allow_missing: true } : {}) });
+  if (deferred) {
+    const response = await checked(authenticatedFetch(new Request(new URL(`/api/v1/currency-jobs/${encodeURIComponent(job.id)}/apply`, getServerAddress()), {
+      method: "POST", headers: { "Content-Type": "application/json", "If-Match": job.etag, "Idempotency-Key": key },
+      body: JSON.stringify({ allow_missing: true }),
+    })));
+    const value = await response.json();
+    const result = unwrap<CurrencyJob>({ response, ...(response.ok ? { data: value } : { error: value }) });
+    localStorage.removeItem(identity);
+    return result;
+  }
   const options = { params: { path: { job_id: job.id }, header: { "If-Match": job.etag, "Idempotency-Key": key } } };
   const response = action === "refresh" ? await checked(client.POST("/currency-jobs/{job_id}/refresh", options)) : action === "apply" ? await checked(client.POST("/currency-jobs/{job_id}/apply", options)) : await checked(client.POST("/currency-jobs/{job_id}/cancel", options));
   const result = unwrap(response); localStorage.removeItem(identity); return result;

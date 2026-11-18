@@ -10,6 +10,7 @@ backend/coverage.out
 # Node
 web/node_modules/
 web/dist/
+web/dist-desktop/
 web/.vite/
 web/coverage/
 

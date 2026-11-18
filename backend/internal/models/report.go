@@ -35,4 +35,6 @@ type Report struct {
 	Originals         []OriginalCurrencyTotal `json:"originals"`
 	IncomeCategories  ExactBreakdown          `json:"income_categories"`
 	ExpenseCategories ExactBreakdown          `json:"expense_categories"`
+	MissingCount      int                     `json:"missing_count,omitempty"`
+	ProvisionalCount  int                     `json:"provisional_count,omitempty"`
 }

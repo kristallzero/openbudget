@@ -1,6 +1,7 @@
 .git
 node_modules
 dist
+dist-desktop
 *.log
 src/**/*.test.*
 vitest.config.ts

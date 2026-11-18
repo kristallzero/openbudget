@@ -68,6 +68,12 @@ func (a *API) journalWrite(c *gin.Context, operation string, id int64, status in
 					fail(c, 400, "VALIDATION_ERROR", "Record fields cannot be null.")
 					return
 				}
+			case "deferred_conversion":
+				var fields map[string]json.RawMessage
+				if json.Unmarshal(value, &fields) != nil || fields == nil || string(fields["rate"]) == "null" || string(fields["effective_date"]) == "null" {
+					fail(c, 400, "VALIDATION_ERROR", "Deferred conversion must be an object without null fields.")
+					return
+				}
 			case "description":
 				if string(value) == "null" {
 					input.ClearDescription = true
@@ -119,6 +125,25 @@ func (a *API) deleteRecord(c *gin.Context) {
 	if ok {
 		a.journalWrite(c, "delete", id, 204)
 	}
+}
+
+func (a *API) reconcileRecordRate(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	tag := c.GetHeader("If-Match")
+	if tag == "" {
+		fail(c, 428, "PRECONDITION_REQUIRED", "If-Match is required.")
+		return
+	}
+	record, err := a.service.ReconcileJournalRate(c, userID(c), id, tag)
+	if err != nil {
+		failError(c, err)
+		return
+	}
+	c.Header("ETag", record.ETag)
+	c.JSON(200, record)
 }
 
 func (a *API) moveRecord(c *gin.Context) {

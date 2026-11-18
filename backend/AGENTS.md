@@ -5,8 +5,12 @@
   queries in `internal/repositories`. Register routes and wire dependencies in
   `cmd/api/main.go`. Use native `pgx/v5` and `pgxpool`, `context.Context` for
   I/O, and `log/slog` for structured logging.
-- Use golang-migrate-compatible SQL pairs in `migrations/`. Verify schema and
-  data changes against an isolated PostgreSQL database.
+- Add at most one new migration version per commit. Its golang-migrate
+  `.up.sql` and `.down.sql` files count as one migration. Combine related
+  schema changes in that pair and split independent migrations into separate
+  commits. Leave committed migrations intact and add the next numbered pair
+  for subsequent schema changes. Verify schema and data changes against an
+  isolated PostgreSQL database.
 - Preserve account scoping and authoritative integer minor-unit calculations.
   Match request validation and response/error behavior to `api/openapi.yaml`.
 - Run affected Go tests during development. Use `go test ./...` from

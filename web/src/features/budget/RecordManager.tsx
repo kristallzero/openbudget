@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getDesktopBridge } from "../../api/desktop";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
@@ -16,7 +17,7 @@ import "./records.css";
 type Draft = { category: string; amount: string; currency: string; date: string; description: string; manualRate: string; confirmCurrency: boolean };
 function initialDraft(account: Account, record?: RecordItem): Draft { return { category: record ? String(record.category.id) : "", amount: localizeDecimal(record?.amount ?? "", account.preferences.language), currency: record?.currency ?? account.preferences.main_currency, date: displayDate(record?.occurred_on ?? todayLocal(), account.preferences.date_format), description: record?.description ?? "", manualRate: "", confirmCurrency: false }; }
 function validManualRate(value: string) { return /^\d+(?:\.\d{1,18})?$/.test(value) && /[1-9]/.test(value); }
-type RecordManagerProps = { categories: Category[]; recordType: RecordType; account: Account; onAccountChange: (account: Account) => void; onRecordTypeChange: (type: RecordType) => void };
+type RecordManagerProps = { categories: Category[]; recordType: RecordType; account: Account; onAccountChange: (account: Account) => void; onRecordTypeChange: (type: RecordType) => void; desktopRevision?: number };
 type Preferences = Account["preferences"];
 type Translate = (en: string, ru: string) => string;
 type Sort = Pick<Preferences, "record_sort" | "record_sort_direction">;
@@ -36,7 +37,7 @@ export function RecordManager(props: RecordManagerProps) {
   }, [params, ready, storageKey]);
   return ready ? <RecordManagerContent {...props} /> : null;
 }
-function RecordManagerContent({ categories, recordType, account, onAccountChange, onRecordTypeChange }: RecordManagerProps) {
+function RecordManagerContent({ categories, recordType, account, onAccountChange, onRecordTypeChange, desktopRevision }: RecordManagerProps) {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -62,7 +63,7 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
     if (!editing || editing.record_type !== recordType) setDraft((current) => ({ ...current, category: "" }));
     setNewParent("");
   }, [recordType]);
-  useEffect(() => { setCursor(undefined); setHistory([]); }, [params.toString(), p.record_sort, p.record_sort_direction]);
+  useEffect(() => { setCursor(undefined); setHistory([]); }, [params.toString(), p.record_sort, p.record_sort_direction, desktopRevision]);
   const typeFilter = params.get("type") === "expense" || params.get("type") === "income" ? params.get("type") as RecordType : "all";
   const filters: RecordFilters = { record_type: typeFilter, sort: p.record_sort, direction: p.record_sort_direction, ...(cursor ? { cursor } : {}), ...(params.get("from") ? { date_from: params.get("from")! } : {}), ...(params.get("to") ? { date_to: params.get("to")! } : {}), ...(params.get("description") ? { description: params.get("description")! } : {}), ...(params.get("currency") ? { currency: params.get("currency")! } : {}), ...(params.get("created_from") ? { created_from: params.get("created_from")! } : {}), ...(params.get("created_to") ? { created_to: params.get("created_to")! } : {}), ...(params.get("min") ? { amount_min: params.get("min")! } : {}), ...(params.get("max") ? { amount_max: params.get("max")! } : {}), ...(params.get("category") ? { category_id: Number(params.get("category")), subtree: params.get("subtree") !== "false" } : {}) };
   const journal = useQuery({ queryKey: ["records", filters], queryFn: () => listRecords(filters), placeholderData: keepPreviousData });
@@ -111,7 +112,8 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
   const parentCategories = new Map(filterCategories.map(({ category }) => [category.id, category]));
   const selectedCategory = options.find(({ category }) => String(category.id) === draft.category)?.category;
   const iso = parseDisplayedDate(draft.date, p.date_format); const amount = normalizeAmount(draft.amount, draft.currency);
-  const needsQuote = draft.currency !== p.main_currency && (!editing || draft.currency !== editing.currency);
+  const desktop = Boolean(getDesktopBridge());
+  const needsQuote = !desktop && draft.currency !== p.main_currency && (!editing || draft.currency !== editing.currency);
   const quote = useQuery({ queryKey: ["rateQuote", draft.currency, iso, p.main_currency], queryFn: () => getExchangeQuote(draft.currency, iso!), enabled: Boolean(needsQuote && iso && !manual), retry: false });
   const rateUnavailable = Boolean(needsQuote && quote.error && !manual);
   const initialRate = draft.manualRate || localizeDecimal(editing && draft.currency === editing.currency ? editing.conversion.rate : quote.data?.observation.rate ?? "", p.language);
@@ -184,7 +186,9 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
   const cancelMove = () => { setMoving(undefined); setJournalError(""); };
   const backToJournal = () => { setExportView(undefined); setSortDraft(undefined); setShowFilters(false); setJournalError(""); };
   const signedAmount = (record: RecordItem) => `${record.record_type === "income" ? "+" : "−"}${displayAmount(record.amount, record.currency, p.language)}`;
-  const storedRate = (record: RecordItem) => `1${currencySymbol(record.currency, p.language)} = ${localizeDecimal(record.conversion.rate, p.language)}${currencySymbol(record.conversion.target_currency, p.language)} · ${displayDate(record.conversion.effective_date, p.date_format)} · ${rateSourceLabel(record.conversion.source, p.language)}`;
+  const storedRate = (record: RecordItem) => record.conversion.status === "missing"
+    ? t("The original amount is saved. The converted amount will appear when a rate is available.", "Исходная сумма сохранена. Пересчитанная сумма появится, когда будет доступен курс.")
+    : `1${currencySymbol(record.currency, p.language)} = ${localizeDecimal(record.conversion.rate, p.language)}${currencySymbol(record.conversion.target_currency, p.language)} · ${displayDate(record.conversion.effective_date, p.date_format)} · ${record.conversion.status === "provisional" ? t("Provisional rate", "Предварительный курс") : rateSourceLabel(record.conversion.source, p.language)}`;
   const sortLabels = {
     occurred_on: t("Transaction date", "Дата операции"),
     created_at: t("Date created", "Дата создания"),
@@ -413,7 +417,7 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
           <RecordPickerTrigger label={t("Transaction date", "Дата операции")} value={draft.date} invalid={attempted && !iso} onPress={() => setPicker("date")} />
           {attempted && !iso && <p role="alert" className="ob-journal-error">{t("Enter a valid date.", "Введите корректную дату.")}</p>}
           <Field label={t("Description", "Описание")} help={t("Up to 128 characters", "До 128 символов")} value={draft.description} onChange={(e) => set("description", e.target.value)} />
-          {editing && editing.currency !== editing.conversion.target_currency && <RecordNotice title={`${t("Main-currency amount", "Сумма в основной валюте")}: ${displayAmount(editing.conversion.converted_amount, editing.conversion.target_currency, p.language)}`}>{storedRate(editing)}</RecordNotice>}
+          {editing && editing.currency !== editing.conversion.target_currency && <RecordNotice title={editing.conversion.status === "missing" ? t("No exchange rate", "Без курса") : `${t("Main-currency amount", "Сумма в основной валюте")}: ${displayAmount(editing.conversion.converted_amount, editing.conversion.target_currency, p.language)}`}>{storedRate(editing)}</RecordNotice>}
           {editing && draft.currency !== editing.currency && <label className="ob-radio"><input type="checkbox" checked={draft.confirmCurrency} onChange={(e) => set("confirmCurrency", e.target.checked)} />{t("I confirm the currency change", "Подтверждаю изменение валюты")}</label>}
           {needsQuote && !manual && <div role="status">
             {quote.isFetching ? t("Loading exchange rate…", "Загрузка курса…") : quote.data ? `1${currencySymbol(draft.currency, p.language)} = ${localizeDecimal(quote.data.observation.rate, p.language)}${currencySymbol(p.main_currency, p.language)} · ${displayDate(quote.data.observation.effective_date, p.date_format)} · ${rateSourceLabel(quote.data.observation.source, p.language)}` : quote.error ? t("Rate unavailable. Retry or enter a manual rate.", "Курс недоступен. Повторите попытку или введите курс вручную.") : null}
@@ -522,7 +526,9 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
         const amountLabel = displayAmount(record.amount, record.currency, p.language);
         const { date: createdDate, time: createdTime } = isoToLocalDateTime(record.created_at, p.date_format, p.timezone);
         const description = record.description ?? "";
-        const foreignAmount = record.currency !== record.conversion.target_currency ? `≈ ${displayAmount(record.conversion.converted_amount, record.conversion.target_currency, p.language)}` : "";
+        const foreignAmount = record.currency !== record.conversion.target_currency
+          ? record.conversion.status === "missing" ? t("No exchange rate", "Без курса")
+            : `≈ ${displayAmount(record.conversion.converted_amount, record.conversion.target_currency, p.language)}${record.conversion.status === "provisional" ? t(" · provisional", " · предварительно") : ""}` : "";
         return <GridListItem id={record.id} textValue={`${typeLabel}, ${record.category.name}, ${amountLabel}, ${date}${description ? `, ${description}` : ""}`} key={record.id}>
           {p.record_sort === "occurred_on" && (index === 0 || records[index - 1].occurred_on !== record.occurred_on) && <h2 className="ob-journal-date">
             <time dateTime={record.occurred_on}>{date}</time>

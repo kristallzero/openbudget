@@ -5,6 +5,11 @@ import (
 	"time"
 )
 
+const (
+	ConversionProvisional = "provisional"
+	ConversionMissing     = "missing"
+)
+
 type ConversionSnapshot struct {
 	SourceAmount    string          `json:"source_amount"`
 	SourcePrecision int             `json:"source_precision"`
@@ -14,8 +19,13 @@ type ConversionSnapshot struct {
 	RequestedDate   string          `json:"requested_date"`
 	EffectiveDate   string          `json:"effective_date"`
 	Source          string          `json:"source"`
+	Status          string          `json:"status,omitempty"`
 	Provenance      json.RawMessage `json:"provenance,omitempty"`
 	ConvertedAmount string          `json:"converted_amount"`
+}
+type DeferredConversion struct {
+	Rate          *string `json:"rate,omitempty"`
+	EffectiveDate *string `json:"effective_date,omitempty"`
 }
 type JournalRecord struct {
 	ID          int64              `json:"id"`
@@ -30,18 +40,19 @@ type JournalRecord struct {
 	UpdatedAt   time.Time          `json:"updated_at"`
 	ETag        string             `json:"etag"`
 	Version     int64              `json:"-"`
-	Position    int64              `json:"-"`
+	Position    int64              `json:"position,string"`
 }
 type JournalInput struct {
-	CategoryID              *int64  `json:"category_id"`
-	OccurredOn              *string `json:"occurred_on"`
-	Amount                  *string `json:"amount"`
-	Currency                *string `json:"currency"`
-	Description             *string `json:"description"`
-	ClearDescription        bool    `json:"-"`
-	ManualRate              *string `json:"manual_rate"`
-	QuoteToken              *string `json:"quote_token"`
-	CurrencyChangeConfirmed bool    `json:"currency_change_confirmed"`
+	CategoryID              *int64              `json:"category_id"`
+	OccurredOn              *string             `json:"occurred_on"`
+	Amount                  *string             `json:"amount"`
+	Currency                *string             `json:"currency"`
+	Description             *string             `json:"description"`
+	ClearDescription        bool                `json:"-"`
+	ManualRate              *string             `json:"manual_rate"`
+	QuoteToken              *string             `json:"quote_token"`
+	DeferredConversion      *DeferredConversion `json:"deferred_conversion"`
+	CurrencyChangeConfirmed bool                `json:"currency_change_confirmed"`
 }
 type JournalMove struct {
 	OccurredOn    string `json:"occurred_on"`

@@ -1,0 +1,26 @@
+{
+  "name": "@openbudget/desktop",
+  "version": "0.1.0-dev",
+  "description": "OpenBudget desktop client",
+  "desktopName": "io.github.kristallzero.openbudget.desktop",
+  "author": "OpenBudget contributors",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "build:web": "npm --prefix ../web run build:desktop",
+    "start": "electron .",
+    "test": "node --test *.test.cjs",
+    "pack": "npm run build:web && node scripts/package.cjs --dir",
+    "dist": "npm run build:web && node scripts/package.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.3.4",
+    "electron-builder": "26.18.0"
+  },
+  "dependencies": {
+    "csv-parse": "6.1.0",
+    "exceljs": "4.4.0",
+    "yauzl": "3.3.0"
+  }
+}

@@ -95,6 +95,9 @@ func (r *Repository) JournalList(ctx context.Context, userID int64, filter model
 	if filter.AmountMax != "" {
 		add(amountExpr+" <= $%d::numeric", filter.AmountMax)
 	}
+	if filter.AmountMin != "" || filter.AmountMax != "" {
+		where = append(where, "s.status <> 'missing'")
+	}
 	field := "r.occurred_on"
 	if filter.Sort == "created_at" {
 		field = "r.created_at"

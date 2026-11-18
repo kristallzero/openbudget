@@ -60,3 +60,26 @@ func TestFutureDateAcceptsPublishedQuoteOnlyWithinWindow(t *testing.T) {
 		t.Fatal("accepted observation older than seven days")
 	}
 }
+
+func TestReconciliationWaitsForCurrentDateObservation(t *testing.T) {
+	calls := 0
+	const date = "2026-01-10"
+	httpClient := &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+		calls++
+		if calls == 3 {
+			return response(`[{"base":"EUR","quote":"USD","date":"2026-01-10","rate":1.5}]`), nil
+		}
+		return response(`[{"base":"EUR","quote":"USD","date":"2026-01-09","rate":1.25}]`), nil
+	})}
+	client := New("https://example.invalid", httpClient)
+	if obs, err := client.Resolve(context.Background(), "EUR", "USD", date, date); err != nil || obs.EffectiveDate != "2026-01-09" {
+		t.Fatalf("regular quote: %+v %v", obs, err)
+	}
+	if _, err := client.ResolveForReconciliation(context.Background(), "EUR", "USD", date, date); err == nil {
+		t.Fatal("confirmed today's cached fallback")
+	}
+	obs, err := client.ResolveForReconciliation(context.Background(), "EUR", "USD", date, date)
+	if err != nil || obs.EffectiveDate != date || obs.Rate != "1.5" {
+		t.Fatalf("reconciliation quote: %+v %v", obs, err)
+	}
+}

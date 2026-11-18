@@ -45,7 +45,7 @@ type Category struct {
 	UpdatedAt time.Time   `json:"updated_at"`
 	ETag      string      `json:"etag"`
 	Version   int64       `json:"-"`
-	Position  int64       `json:"-"`
+	Position  int64       `json:"position,string"`
 }
 type CategorySummary struct {
 	ID   int64  `json:"id"`
