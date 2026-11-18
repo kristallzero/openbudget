@@ -49,6 +49,10 @@ func bindJSON(c *gin.Context, destination any, invalidMessage string) bool {
 func failError(c *gin.Context, err error) {
 	if kind, message, ok := apperrors.Details(err); ok {
 		switch kind {
+		case apperrors.PreconditionFailed:
+			fail(c, http.StatusPreconditionFailed, "PRECONDITION_FAILED", message)
+		case apperrors.IdempotencyConflict:
+			fail(c, http.StatusConflict, "IDEMPOTENCY_CONFLICT", message)
 		case apperrors.Validation:
 			fail(c, http.StatusBadRequest, "VALIDATION_ERROR", message)
 		case apperrors.NotFound:

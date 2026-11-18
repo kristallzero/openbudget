@@ -2,49 +2,93 @@ package services
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"net/mail"
+	"strings"
+	"time"
 
 	"github.com/kristallzero/openbudget/backend/internal/apperrors"
 	"github.com/kristallzero/openbudget/backend/internal/models"
 )
 
 func (s *Service) Account(ctx context.Context, userID int64) (models.User, error) {
-	account, err := s.repo.UserByID(ctx, userID)
-	return account, translateStoreError(err, "Account")
+	u, err := s.repo.UserByID(ctx, userID)
+	return u, translateStoreError(err, "Account")
 }
-
-func (s *Service) UpdateAccount(ctx context.Context, userID int64, request models.UpdateAccountRequest) (models.User, error) {
-	var email, hash *string
-	if request.Email != nil {
-		parsed, err := mail.ParseAddress(*request.Email)
-		if err != nil || parsed.Address != *request.Email {
-			return models.User{}, apperrors.New(apperrors.Validation, "Email must be valid.")
-		}
-		email = request.Email
+func (s *Service) RequestFingerprint(method, target, tag string, body []byte) []byte {
+	h := hmac.New(sha256.New, s.secret)
+	for _, v := range []string{method, target, tag} {
+		h.Write([]byte(v))
+		h.Write([]byte{0})
 	}
-	if request.NewPassword != nil {
-		if request.CurrentPassword == nil {
-			return models.User{}, apperrors.New(apperrors.Validation, "current_password is required when changing the password.")
+	h.Write(body)
+	return h.Sum(nil)
+}
+func (s *Service) UpdateAccount(ctx context.Context, userID int64, request models.UpdateAccountRequest, key string, fingerprint []byte, version int64) (models.User, error) {
+	u, err := s.repo.UpdateAccountAtomic(ctx, userID, key, fingerprint, version, func(current models.User, stored string) (models.User, *string, error) {
+		var hash *string
+		if request.Email != nil {
+			email := strings.ToLower(*request.Email)
+			parsed, err := mail.ParseAddress(email)
+			if err != nil || parsed.Address != email {
+				return current, nil, apperrors.New(apperrors.Validation, "Email must be valid.")
+			}
+			current.Email = email
 		}
-		stored, err := s.repo.PasswordHashByID(ctx, userID)
-		if err != nil {
-			return models.User{}, translateStoreError(err, "Account")
+		if request.NewPassword != nil {
+			if request.CurrentPassword == nil {
+				return current, nil, apperrors.New(apperrors.Validation, "current_password is required when changing the password.")
+			}
+			if !checkPassword(*request.CurrentPassword, stored) {
+				return current, nil, apperrors.New(apperrors.Validation, "Current password is incorrect.")
+			}
+			if !validPassword(*request.NewPassword) {
+				return current, nil, apperrors.New(apperrors.Validation, "Password must contain 8 to 128 characters, including letters and digits.")
+			}
+			if *request.NewPassword != *request.CurrentPassword {
+				next, err := hashPassword(*request.NewPassword)
+				if err != nil {
+					return current, nil, err
+				}
+				hash = &next
+			}
 		}
-		if !checkPassword(*request.CurrentPassword, stored) {
-			return models.User{}, apperrors.New(apperrors.Validation, "Current password is incorrect.")
+		if request.Email == nil && request.NewPassword == nil && request.Preferences == nil {
+			return current, nil, apperrors.New(apperrors.Validation, "At least one account change is required.")
 		}
-		if !validPassword(*request.NewPassword) {
-			return models.User{}, apperrors.New(apperrors.Validation, "Password must contain 8 to 128 characters, including letters and digits.")
+		if p := request.Preferences; p != nil {
+			values := []struct {
+				value   *string
+				dest    *string
+				allowed []string
+			}{
+				{p.Theme, &current.Preferences.Theme, []string{"system", "light", "dark"}}, {p.Language, &current.Preferences.Language, []string{"en", "ru"}}, {p.DateFormat, &current.Preferences.DateFormat, []string{"DD.MM.YYYY", "MM/DD/YYYY", "YYYY-MM-DD"}},
+				{p.RecordSort, &current.Preferences.RecordSort, []string{"occurred_on", "created_at", "updated_at"}}, {p.RecordSortDirection, &current.Preferences.RecordSortDirection, []string{"asc", "desc"}}, {p.CategorySort, &current.Preferences.CategorySort, []string{"manual", "name", "created_at", "updated_at"}}, {p.CategorySortDirection, &current.Preferences.CategorySortDirection, []string{"asc", "desc"}},
+			}
+			for _, v := range values {
+				if v.value != nil {
+					valid := false
+					for _, choice := range v.allowed {
+						if *v.value == choice {
+							valid = true
+							break
+						}
+					}
+					if !valid {
+						return current, nil, apperrors.New(apperrors.Validation, "Invalid preference value.")
+					}
+					*v.dest = *v.value
+				}
+			}
+			if p.Timezone != nil {
+				if _, err := time.LoadLocation(*p.Timezone); *p.Timezone == "" || *p.Timezone == "Local" || err != nil {
+					return current, nil, apperrors.New(apperrors.Validation, "Timezone must be a valid IANA timezone.")
+				}
+				current.Preferences.Timezone = *p.Timezone
+			}
 		}
-		next, err := hashPassword(*request.NewPassword)
-		if err != nil {
-			return models.User{}, err
-		}
-		hash = &next
-	}
-	if email == nil && hash == nil {
-		return models.User{}, apperrors.New(apperrors.Validation, "At least one account change is required.")
-	}
-	user, err := s.repo.UpdateUser(ctx, userID, email, hash)
-	return user, translateStoreError(err, "Account")
+		return current, hash, nil
+	})
+	return u, translateStoreError(err, "Account")
 }

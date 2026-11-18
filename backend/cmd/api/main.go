@@ -51,7 +51,9 @@ func run() error {
 	healthService := services.NewHealthService(repository)
 	healthHandler := handlers.NewHealthHandler(healthService)
 	apiService := services.New(repository, cfg.JWTSecret)
-	apiHandler := handlers.NewAPI(apiService, cfg.Environment == "production", logger)
+	apiHandler := handlers.NewAPI(apiService, cfg.Environment == "production", cfg.CookieSameSite, logger)
+	apiHandler.ImportMaxBytes = cfg.ImportMaxBytes
+	apiHandler.ImportMaxRows = cfg.ImportMaxRows
 	router, err := newRouter(cfg, healthHandler, apiHandler)
 	if err != nil {
 		return fmt.Errorf("configure HTTP router: %w", err)

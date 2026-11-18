@@ -1,4 +1,11 @@
+DROP TABLE record_provenance;
+DROP TABLE import_jobs;
+DROP TABLE currency_job_rows;
+DROP TABLE currency_jobs;
+DROP TABLE installation_metadata;
+DROP TABLE idempotency_results;
 DROP TABLE sessions;
+DROP TABLE record_conversion_snapshots;
 DROP TABLE records;
 DROP TRIGGER categories_record_type_immutable ON categories;
 DROP FUNCTION prevent_category_record_type_change();

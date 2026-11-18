@@ -39,7 +39,7 @@ func (a *API) breakdown(c *gin.Context) {
 			return
 		}
 	}
-	breakdown, err := a.service.Breakdown(c, userID(c), recordType, from, to, rootID, level)
+	breakdown, err := a.service.BreakdownExact(c, userID(c), recordType, from, to, rootID, level)
 	if err != nil {
 		failError(c, err)
 		return
@@ -49,7 +49,7 @@ func (a *API) breakdown(c *gin.Context) {
 
 func (a *API) series(c *gin.Context) {
 	interval := c.DefaultQuery("interval", "month")
-	series, err := a.service.Series(c, userID(c), c.Query("date_from"), c.Query("date_to"), interval)
+	series, err := a.service.SeriesExact(c, userID(c), c.Query("date_from"), c.Query("date_to"), interval)
 	if err != nil {
 		failError(c, err)
 		return

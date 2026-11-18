@@ -11,6 +11,7 @@ backend/coverage.out
 web/node_modules/
 web/dist/
 web/.vite/
+web/coverage/
 
 # Editor and operating system files
 .DS_Store

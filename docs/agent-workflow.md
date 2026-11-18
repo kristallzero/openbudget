@@ -31,8 +31,8 @@ Commit the source and generated changes together. The manifest records which
 files the generator owns. If it detects a local edit, merge that change into the
 shared source or save it in personal settings before restoring the generated
 file. Reopen the client after changing its adapters. Keep account settings,
-tokens, and machine-specific paths outside the project. Keep active coursework
-notes in the ignored `.coursework.local/` directory.
+tokens, and machine-specific paths outside the project. Keep personal task
+notes and private backlogs in ignored local files.
 
 ## Delegate and select models
 

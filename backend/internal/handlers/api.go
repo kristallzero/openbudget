@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -9,17 +10,25 @@ import (
 )
 
 type API struct {
-	service       *services.Service
-	secureCookies bool
-	logger        *slog.Logger
-	authLimiter   gin.HandlerFunc
+	service        *services.Service
+	secureCookies  bool
+	cookieSameSite http.SameSite
+	ImportMaxBytes int64
+	ImportMaxRows  int
+	logger         *slog.Logger
+	authLimiter    gin.HandlerFunc
 }
 
-func NewAPI(service *services.Service, production bool, logger *slog.Logger) *API {
+func NewAPI(service *services.Service, production bool, sameSite string, logger *slog.Logger) *API {
+	policy := http.SameSiteLaxMode
+	if sameSite == "none" {
+		policy = http.SameSiteNoneMode
+	}
 	return &API{
-		service:       service,
-		secureCookies: production,
-		logger:        logger,
-		authLimiter:   newRateLimiter(20, time.Minute),
+		service:        service,
+		secureCookies:  production,
+		cookieSameSite: policy,
+		logger:         logger,
+		authLimiter:    newRateLimiter(20, time.Minute),
 	}
 }

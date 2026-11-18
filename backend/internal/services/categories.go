@@ -57,3 +57,25 @@ func (s *Service) DeleteCategory(ctx context.Context, userID, categoryID int64, 
 	}
 	return translateStoreError(s.repo.DeleteCategory(ctx, userID, categoryID, expected), "Category")
 }
+
+func (s *Service) CategoryList(ctx context.Context, userID int64, typ models.RecordType, sortKey, direction string) (models.CategoryList, error) {
+	if typ != models.Income && typ != models.Expense {
+		return models.CategoryList{}, apperrors.New(apperrors.Validation, "Invalid category type.")
+	}
+	if sortKey != "manual" && sortKey != "name" && sortKey != "created_at" && sortKey != "updated_at" {
+		return models.CategoryList{}, apperrors.New(apperrors.Validation, "Invalid category sort.")
+	}
+	if direction != "asc" && direction != "desc" {
+		return models.CategoryList{}, apperrors.New(apperrors.Validation, "Invalid sort direction.")
+	}
+	result, err := s.repo.CategoryList(ctx, userID, typ, sortKey, direction)
+	return result, translateStoreError(err, "Categories")
+}
+func (s *Service) CategoryDetail(ctx context.Context, userID, id int64) (models.Category, error) {
+	c, err := s.repo.CategoryDetail(ctx, userID, id)
+	return c, translateStoreError(err, "Category")
+}
+func (s *Service) CategoryMutation(ctx context.Context, userID int64, key string, fingerprint []byte, action models.CategoryAction) (models.CategoryOutcome, error) {
+	result, err := s.repo.CategoryMutation(ctx, userID, key, fingerprint, action)
+	return result, translateStoreError(err, "Category")
+}

@@ -15,18 +15,37 @@ const (
 	Expense RecordType = "expense"
 )
 
+type Preferences struct {
+	Theme                 string `json:"theme"`
+	Language              string `json:"language"`
+	DateFormat            string `json:"date_format"`
+	Timezone              string `json:"timezone"`
+	MainCurrency          string `json:"main_currency"`
+	RecordSort            string `json:"record_sort"`
+	RecordSortDirection   string `json:"record_sort_direction"`
+	CategorySort          string `json:"category_sort"`
+	CategorySortDirection string `json:"category_sort_direction"`
+}
 type User struct {
-	ID        int64     `json:"id"`
-	Email     string    `json:"email"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID                int64       `json:"id"`
+	Preferences       Preferences `json:"preferences"`
+	Version           int64       `json:"-"`
+	ReportingRevision int64       `json:"-"`
+	Email             string      `json:"email"`
+	CreatedAt         time.Time   `json:"created_at"`
+	UpdatedAt         time.Time   `json:"updated_at"`
 }
 type Category struct {
-	ID       int64       `json:"id"`
-	ParentID *int64      `json:"parent_id"`
-	Name     string      `json:"name"`
-	Children []*Category `json:"children"`
-	Type     RecordType  `json:"-"`
+	ID        int64       `json:"id"`
+	ParentID  *int64      `json:"parent_id"`
+	Name      string      `json:"name"`
+	Children  []*Category `json:"children"`
+	Type      RecordType  `json:"record_type"`
+	CreatedAt time.Time   `json:"created_at"`
+	UpdatedAt time.Time   `json:"updated_at"`
+	ETag      string      `json:"etag"`
+	Version   int64       `json:"-"`
+	Position  int64       `json:"-"`
 }
 type CategorySummary struct {
 	ID   int64  `json:"id"`

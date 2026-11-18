@@ -8,7 +8,7 @@ export const router = createBrowserRouter([
     path: "/",
     element: <AppLayout />,
     children: [
-      { index: true, element: <Navigate to="/records" replace /> },
+      { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: "records", element: <HomePage /> },
       { path: "categories", element: <HomePage /> },
       { path: "dashboard", element: <HomePage /> },

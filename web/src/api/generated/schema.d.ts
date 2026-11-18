@@ -126,7 +126,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update email or password */
+        /** Update account and preferences */
         patch: operations["updateAccount"];
         trace?: never;
     };
@@ -138,8 +138,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the alphabetically ordered category tree
-         * @description record_type is required and omitted from category responses.
+         * List a category tree
+         * @description Sort applies independently to roots and siblings; ties use ascending ID. Name uses case-insensitive Unicode lexical order. The order revision covers both category trees.
          */
         get: operations["listCategories"];
         put?: never;
@@ -172,10 +172,32 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Update category name or parent
-         * @description Category type is immutable.
+         * Update a category name
+         * @description Category type is immutable; use the move operation to change parent.
          */
         patch: operations["updateCategory"];
+        trace?: never;
+    };
+    "/categories/{category_id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_id: components["parameters"]["CategoryID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a category subtree or reorder siblings
+         * @description Supply one destination sibling anchor or omit both to append. Parent changes update only the moved category; pure reorders preserve content timestamps and ETags. A stale order revision returns 412.
+         */
+        post: operations["moveCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/categories/{category_id}/deletion-preview": {
@@ -197,6 +219,265 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export every matching record in the selected order */
+        get: operations["exportRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a file for mapping and preview
+         * @description Upload raw file bytes. Default configurable limits are 10 MiB and 10000 data rows. A workbook with multiple sheets requires sheet selection.
+         */
+        post: operations["createImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recover an import by its upload idempotency key */
+        get: operations["getImportByKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        /** Inspect import mappings, preview or committed result */
+        get: operations["getImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set mappings and duplicate decisions */
+        patch: operations["configureImport"];
+        trace?: never;
+    };
+    "/imports/{job_id}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically commit accepted rows */
+        post: operations["commitImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a draft import */
+        post: operations["cancelImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/currency-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Prepare a whole-history main-currency change */
+        post: operations["createCurrencyJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/currency-jobs/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recover a currency preview by idempotency key */
+        get: operations["getCurrencyJobByKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/currency-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        /** Get a currency preview or verify an operation outcome */
+        get: operations["getCurrencyJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/currency-jobs/{job_id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh stale history and retry missing rates */
+        post: operations["refreshCurrencyJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/currency-jobs/{job_id}/records/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+                record_id: components["parameters"]["RecordID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Enter a missing rate or approve an affected manual conversion */
+        patch: operations["resolveCurrencyJobRow"];
+        trace?: never;
+    };
+    "/currency-jobs/{job_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically apply an approved whole-history currency change */
+        post: operations["applyCurrencyJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/currency-jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a currency preview without changing history */
+        post: operations["cancelCurrencyJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rates/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve a historical exchange quote */
+        get: operations["getExchangeQuote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records": {
         parameters: {
             query?: never;
@@ -206,7 +487,7 @@ export interface paths {
         };
         /**
          * List records
-         * @description record_type is required; responses omit redundant record_type.
+         * @description Mixed journal; cursor is bound to filters, sort and journal revisions. Amount filters compare stored converted totals in the active main currency.
          */
         get: operations["listRecords"];
         put?: never;
@@ -243,6 +524,42 @@ export interface paths {
          * @description Record type is not independently mutable.
          */
         patch: operations["updateRecord"];
+        trace?: never;
+    };
+    "/records/{record_id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: components["parameters"]["RecordID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a record within or between occurrence days */
+        post: operations["moveRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/analytics/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get totals, categories and time buckets for a shared period */
+        get: operations["getOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/analytics/category-breakdown": {
@@ -292,11 +609,8 @@ export interface components {
         RecordType: "income" | "expense";
         /** @description Must contain a letter and digit. */
         Password: string;
-        /**
-         * Format: decimal
-         * @description Decimal API amount; storage is amount_minor BIGINT.
-         */
-        MoneyAmount: number;
+        /** @description Exact reporting-currency total. */
+        MoneyAmount: string;
         /**
          * Format: decimal
          * @description Positive decimal API amount; storage is amount_minor BIGINT.
@@ -327,15 +641,55 @@ export interface components {
             id: components["schemas"]["ID"];
             /** Format: email */
             email: string;
+            preferences: components["schemas"]["Preferences"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
         };
+        Preferences: {
+            /** @enum {string} */
+            theme: "system" | "light" | "dark";
+            /** @enum {string} */
+            language: "en" | "ru";
+            /** @enum {string} */
+            date_format: "DD.MM.YYYY" | "MM/DD/YYYY" | "YYYY-MM-DD";
+            timezone: string;
+            /** @description Current reporting currency; changed through the currency workflow. */
+            main_currency: string;
+            /** @enum {string} */
+            record_sort: "occurred_on" | "created_at" | "updated_at";
+            /** @enum {string} */
+            record_sort_direction: "asc" | "desc";
+            /** @enum {string} */
+            category_sort: "manual" | "name" | "created_at" | "updated_at";
+            /** @enum {string} */
+            category_sort_direction: "asc" | "desc";
+        };
+        PreferencesPatch: {
+            /** @enum {string} */
+            theme?: "system" | "light" | "dark";
+            /** @enum {string} */
+            language?: "en" | "ru";
+            /** @enum {string} */
+            date_format?: "DD.MM.YYYY" | "MM/DD/YYYY" | "YYYY-MM-DD";
+            /** @description IANA timezone. */
+            timezone?: string;
+            /** @enum {string} */
+            record_sort?: "occurred_on" | "created_at" | "updated_at";
+            /** @enum {string} */
+            record_sort_direction?: "asc" | "desc";
+            /** @enum {string} */
+            category_sort?: "manual" | "name" | "created_at" | "updated_at";
+            /** @enum {string} */
+            category_sort_direction?: "asc" | "desc";
+        };
         RegisterRequest: {
             /** Format: email */
             email: string;
             password: components["schemas"]["Password"];
+            /** @description IANA timezone from the device; defaults to UTC. */
+            timezone?: string;
         };
         LoginRequest: {
             /** Format: email */
@@ -347,12 +701,34 @@ export interface components {
             email?: string;
             current_password?: string;
             new_password?: components["schemas"]["Password"];
+            preferences?: components["schemas"]["PreferencesPatch"];
         };
         Category: {
             id: components["schemas"]["ID"];
             parent_id: components["schemas"]["ID"] | null;
             name: string;
             children: components["schemas"]["Category"][];
+            record_type: components["schemas"]["RecordType"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Opaque content revision for conditional writes. */
+            etag: string;
+        };
+        CategoryTree: {
+            items: components["schemas"]["Category"][];
+            order_revision: string;
+        };
+        CategoryMove: {
+            parent_id: components["schemas"]["ID"] | null;
+            before_id?: components["schemas"]["ID"] | null;
+            after_id?: components["schemas"]["ID"] | null;
+            order_revision: string;
+        };
+        CategoryMoveResult: {
+            category: components["schemas"]["Category"];
+            order_revision: string;
         };
         CategoryDeletionPreview: {
             /** Format: int64 */
@@ -368,42 +744,235 @@ export interface components {
         };
         UpdateCategoryRequest: {
             name?: string;
-            parent_id?: components["schemas"]["ID"] | null;
         };
         CategorySummary: {
             id: components["schemas"]["ID"];
             name: string;
         };
-        Record: {
-            id: components["schemas"]["ID"];
-            category: components["schemas"]["CategorySummary"];
-            /** Format: date */
-            occurred_on: string;
-            amount: components["schemas"]["MoneyAmount"];
-            description?: string | null;
+        /** @description Exact decimal in the currency's minor-unit precision. */
+        DecimalAmount: string;
+        /** @description Exact positive decimal rate. */
+        Rate: string;
+        ImportError: {
+            error: {
+                code: string;
+                message: string;
+            };
+            sheets?: string[];
+        };
+        ImportConfig: {
+            /** @description Canonical field to source column name. */
+            columns: {
+                [key: string]: string;
+            };
+            /** @description Explicit source currency to ISO currency mapping. */
+            currencies: {
+                [key: string]: string;
+            };
+            categories: {
+                record_type: components["schemas"]["RecordType"];
+                source_path: string;
+                target_id: components["schemas"]["ID"] | null;
+                create_path: string[];
+            }[];
+            /** @description Row number to duplicate decision. */
+            decisions: {
+                [key: string]: "skip" | "add";
+            };
+            /** @description Row number to manual rate. */
+            manual_rates: {
+                [key: string]: components["schemas"]["Rate"];
+            };
+        };
+        ImportJob: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "draft" | "committed" | "cancelled";
+            etag: string;
+            stale: boolean;
+            /** @enum {string} */
+            source_format: "csv" | "tsv" | "xlsx";
+            table: {
+                columns: string[];
+                sheets?: string[];
+                rows: {
+                    number: number;
+                    values: string[];
+                }[];
+            };
+            configuration: components["schemas"]["ImportConfig"] | null;
+            rows: {
+                number: number;
+                /** @enum {string} */
+                status: "valid" | "invalid" | "candidate" | "known";
+                message?: string;
+                record_type?: components["schemas"]["RecordType"];
+                category_path?: string;
+                amount?: string;
+                currency?: string;
+                occurred_on?: string;
+                description?: string;
+                conversion?: components["schemas"]["ConversionSnapshot"];
+                source?: string;
+                source_account?: string;
+                source_id?: string;
+                target_category_id?: components["schemas"]["ID"];
+                create_path?: string[];
+            }[];
+            valid_count: number;
+            invalid_count: number;
+            candidate_count: number;
+            known_count: number;
+            result: null | {
+                added: number;
+                skipped: number;
+                rejected: number;
+            };
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
         };
+        CurrencyJob: {
+            /** Format: uuid */
+            id: string;
+            target_currency: string;
+            /** @enum {string} */
+            status: "preparing" | "applied" | "cancelled";
+            etag: string;
+            stale: boolean;
+            missing_count: number;
+            approval_count: number;
+            income: components["schemas"]["MoneyAmount"];
+            expense: components["schemas"]["MoneyAmount"];
+            net: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            rows: {
+                record_id: components["schemas"]["ID"];
+                record: components["schemas"]["Record"];
+                proposal: components["schemas"]["ConversionSnapshot"] | null;
+                manual_approval_required: boolean;
+                approved: boolean;
+            }[];
+        };
+        ExchangeQuote: {
+            base: string;
+            target: string;
+            token: string;
+            observation: {
+                rate: components["schemas"]["Rate"];
+                /** Format: date */
+                requested_date: string;
+                /** Format: date */
+                effective_date: string;
+                /** @enum {string} */
+                source: "identity" | "frankfurter";
+                provenance?: {
+                    [key: string]: unknown;
+                }[] | {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        ConversionSnapshot: {
+            source_currency: string;
+            source_amount: components["schemas"]["DecimalAmount"];
+            source_precision: number;
+            target_currency: string;
+            rate: components["schemas"]["Rate"];
+            /** Format: date */
+            requested_date: string;
+            /** Format: date */
+            effective_date: string;
+            /** @enum {string} */
+            source: "identity" | "frankfurter" | "manual" | "imported";
+            converted_amount: components["schemas"]["DecimalAmount"];
+            provenance?: {
+                [key: string]: unknown;
+            }[] | {
+                [key: string]: unknown;
+            };
+        };
+        Record: {
+            id: components["schemas"]["ID"];
+            category: components["schemas"]["CategorySummary"];
+            record_type: components["schemas"]["RecordType"];
+            /** Format: date */
+            occurred_on: string;
+            amount: components["schemas"]["DecimalAmount"];
+            currency: string;
+            description: string | null;
+            conversion: components["schemas"]["ConversionSnapshot"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            etag: string;
+        };
         CreateRecordRequest: {
             category_id: components["schemas"]["ID"];
             /** Format: date */
             occurred_on: string;
-            amount: components["schemas"]["PositiveMoneyAmount"];
-            description?: string;
+            amount: components["schemas"]["DecimalAmount"];
+            currency: string;
+            description?: string | null;
+            manual_rate?: components["schemas"]["Rate"];
+            quote_token?: string;
         };
         UpdateRecordRequest: {
             category_id?: components["schemas"]["ID"];
             /** Format: date */
             occurred_on?: string;
-            amount?: components["schemas"]["PositiveMoneyAmount"];
+            amount?: components["schemas"]["DecimalAmount"];
+            currency?: string;
             description?: string | null;
+            manual_rate?: components["schemas"]["Rate"];
+            quote_token?: string;
+            currency_change_confirmed?: boolean;
         };
         RecordsPage: {
             items: components["schemas"]["Record"][];
-            /** @description Null on the final page. */
             next_cursor: string | null;
+            order_revision: string;
+        };
+        RecordMove: {
+            /** Format: date */
+            occurred_on: string;
+            before_id?: components["schemas"]["ID"] | null;
+            after_id?: components["schemas"]["ID"] | null;
+            order_revision: string;
+        };
+        RecordMoveResult: {
+            record: components["schemas"]["Record"];
+            order_revision: string;
+        };
+        ReportSummary: {
+            income: components["schemas"]["MoneyAmount"];
+            expense: components["schemas"]["MoneyAmount"];
+            net: string;
+        };
+        OverviewReport: {
+            currency: string;
+            /** Format: date */
+            date_from: string | null;
+            /** Format: date */
+            date_to: string | null;
+            summary: components["schemas"]["ReportSummary"];
+            buckets: (components["schemas"]["ReportSummary"] & {
+                /** Format: date */
+                start: string;
+                /** Format: date */
+                end: string;
+            })[];
+            originals: (components["schemas"]["ReportSummary"] & {
+                currency: string;
+            })[];
+            income_categories: components["schemas"]["CategoryBreakdown"];
+            expense_categories: components["schemas"]["CategoryBreakdown"];
         };
         CategoryBreakdown: {
             total: components["schemas"]["MoneyAmount"];
@@ -426,8 +995,7 @@ export interface components {
                 period_start: string;
                 income: components["schemas"]["MoneyAmount"];
                 expense: components["schemas"]["MoneyAmount"];
-                /** Format: decimal */
-                balance: number;
+                balance: string;
             }[];
         };
     };
@@ -453,7 +1021,7 @@ export interface components {
         /** @description Access token issued and the refresh-token cookie set or rotated. */
         Token: {
             headers: {
-                /** @description HTTP-only SameSite=Lax refresh token cookie; Secure in production. */
+                /** @description HTTP-only refresh token cookie; SameSite=Lax by default */
                 "Set-Cookie"?: string;
                 [name: string]: unknown;
             };
@@ -464,28 +1032,51 @@ export interface components {
         /** @description Current account. */
         Account: {
             headers: {
+                /** @description Opaque account revision. */
+                ETag?: string;
                 [name: string]: unknown;
             };
             content: {
                 "application/json": components["schemas"]["Account"];
             };
         };
+        /** @description Import draft or result. */
+        ImportJob: {
+            headers: {
+                ETag?: string;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ImportJob"];
+            };
+        };
+        /** @description Currency change preview and status. */
+        CurrencyJob: {
+            headers: {
+                ETag?: string;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["CurrencyJob"];
+            };
+        };
         /** @description Category. */
         Category: {
             headers: {
+                ETag?: string;
                 [name: string]: unknown;
             };
             content: {
                 "application/json": components["schemas"]["Category"];
             };
         };
-        /** @description Category tree. */
+        /** @description Category tree and ordering revision. */
         CategoryTree: {
             headers: {
                 [name: string]: unknown;
             };
             content: {
-                "application/json": components["schemas"]["Category"][];
+                "application/json": components["schemas"]["CategoryTree"];
             };
         };
         /** @description Number of categories and records in the selected subtree. */
@@ -500,6 +1091,7 @@ export interface components {
         /** @description Record. */
         Record: {
             headers: {
+                ETag?: string;
                 [name: string]: unknown;
             };
             content: {
@@ -544,6 +1136,11 @@ export interface components {
         };
     };
     parameters: {
+        CurrencyJobID: string;
+        /** @description Opaque resource ETag. */
+        IfMatch: string;
+        /** @description Reuse only for an identical request. */
+        IdempotencyKey: string;
         RecordType: components["schemas"]["RecordType"];
         CategoryID: components["schemas"]["ID"];
         ExpectedCategoryCount: number;
@@ -558,8 +1155,8 @@ export interface components {
         DateTo: string;
         CreatedFrom: string;
         CreatedTo: string;
-        AmountMin: components["schemas"]["MoneyAmount"];
-        AmountMax: components["schemas"]["MoneyAmount"];
+        AmountMin: components["schemas"]["DecimalAmount"];
+        AmountMax: components["schemas"]["DecimalAmount"];
         CategoryFilter: components["schemas"]["ID"];
         DescriptionFilter: string;
         Cursor: string;
@@ -694,26 +1291,46 @@ export interface operations {
     getAccount: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Cached account ETag to revalidate. */
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
             200: components["responses"]["Account"];
+            /** @description The authenticated account representation has not changed. Reuse the cached response. */
+            304: {
+                headers: {
+                    /** @description Opaque account revision. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             default: components["responses"]["Error"];
         };
     };
     updateAccount: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Opaque ETag returned by GET or PATCH. */
+                "If-Match": string;
+                /** @description Reuse for an identical retry. */
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
         requestBody: components["requestBodies"]["UpdateAccount"];
         responses: {
             200: components["responses"]["Account"];
+            409: components["responses"]["Error"];
+            412: components["responses"]["Error"];
+            428: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };
@@ -721,6 +1338,8 @@ export interface operations {
         parameters: {
             query: {
                 record_type: components["parameters"]["RecordType"];
+                sort?: "manual" | "name" | "created_at" | "updated_at";
+                direction?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -735,7 +1354,10 @@ export interface operations {
     createCategory: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -768,7 +1390,12 @@ export interface operations {
                 /** @description Opaque snapshot from the deletion preview. */
                 expected_snapshot: components["parameters"]["ExpectedDeletionSnapshot"];
             };
-            header?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 category_id: components["parameters"]["CategoryID"];
             };
@@ -789,7 +1416,12 @@ export interface operations {
     updateCategory: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 category_id: components["parameters"]["CategoryID"];
             };
@@ -798,6 +1430,39 @@ export interface operations {
         requestBody: components["requestBodies"]["UpdateCategory"];
         responses: {
             200: components["responses"]["Category"];
+            default: components["responses"]["Error"];
+        };
+    };
+    moveCategory: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                category_id: components["parameters"]["CategoryID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryMove"];
+            };
+        };
+        responses: {
+            /** @description Moved category and current ordering revision. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryMoveResult"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };
@@ -816,10 +1481,350 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    listRecords: {
+    exportRecords: {
+        parameters: {
+            query?: {
+                format?: "csv" | "tsv" | "xlsx";
+                scope?: "filtered" | "all";
+                record_type?: "all" | "income" | "expense";
+                sort?: "occurred_on" | "created_at" | "updated_at";
+                direction?: "asc" | "desc";
+                date_from?: components["parameters"]["DateFrom"];
+                date_to?: components["parameters"]["DateTo"];
+                created_from?: components["parameters"]["CreatedFrom"];
+                created_to?: components["parameters"]["CreatedTo"];
+                amount_min?: components["parameters"]["AmountMin"];
+                amount_max?: components["parameters"]["AmountMax"];
+                category_id?: components["parameters"]["CategoryFilter"];
+                description?: components["parameters"]["DescriptionFilter"];
+                subtree?: boolean;
+                currency?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Portable file. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "text/tab-separated-values": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createImport: {
         parameters: {
             query: {
-                record_type: components["parameters"]["RecordType"];
+                format: "csv" | "tsv" | "xlsx";
+                sheet?: string;
+            };
+            header: {
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            201: components["responses"]["ImportJob"];
+            /** @description Invalid file or sheet selection required. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getImportByKey: {
+        parameters: {
+            query: {
+                key: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["ImportJob"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["ImportJob"];
+            default: components["responses"]["Error"];
+        };
+    };
+    configureImport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportConfig"];
+            };
+        };
+        responses: {
+            200: components["responses"]["ImportJob"];
+            default: components["responses"]["Error"];
+        };
+    };
+    commitImport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    confirm_partial: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["ImportJob"];
+            default: components["responses"]["Error"];
+        };
+    };
+    cancelImport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["ImportJob"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createCurrencyJob: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    target_currency: string;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["CurrencyJob"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getCurrencyJobByKey: {
+        parameters: {
+            query: {
+                key: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["CurrencyJob"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getCurrencyJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["CurrencyJob"];
+            default: components["responses"]["Error"];
+        };
+    };
+    refreshCurrencyJob: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["CurrencyJob"];
+            default: components["responses"]["Error"];
+        };
+    };
+    resolveCurrencyJobRow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+                record_id: components["parameters"]["RecordID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    manual_rate?: components["schemas"]["Rate"];
+                    approved?: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["CurrencyJob"];
+            default: components["responses"]["Error"];
+        };
+    };
+    applyCurrencyJob: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["CurrencyJob"];
+            default: components["responses"]["Error"];
+        };
+    };
+    cancelCurrencyJob: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                job_id: components["parameters"]["CurrencyJobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["CurrencyJob"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getExchangeQuote: {
+        parameters: {
+            query: {
+                currency: string;
+                date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verified quote and token for a record save. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeQuote"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listRecords: {
+        parameters: {
+            query?: {
+                record_type?: "all" | "income" | "expense";
+                sort?: "occurred_on" | "created_at" | "updated_at";
+                direction?: "asc" | "desc";
+                currency?: string;
+                subtree?: boolean;
                 date_from?: components["parameters"]["DateFrom"];
                 date_to?: components["parameters"]["DateTo"];
                 created_from?: components["parameters"]["CreatedFrom"];
@@ -844,7 +1849,10 @@ export interface operations {
     createRecord: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -872,7 +1880,12 @@ export interface operations {
     deleteRecord: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 record_id: components["parameters"]["RecordID"];
             };
@@ -893,7 +1906,12 @@ export interface operations {
     updateRecord: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 record_id: components["parameters"]["RecordID"];
             };
@@ -902,6 +1920,73 @@ export interface operations {
         requestBody: components["requestBodies"]["UpdateRecord"];
         responses: {
             200: components["responses"]["Record"];
+            default: components["responses"]["Error"];
+        };
+    };
+    moveRecord: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Opaque resource ETag. */
+                "If-Match": components["parameters"]["IfMatch"];
+                /** @description Reuse only for an identical request. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                record_id: components["parameters"]["RecordID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordMove"];
+            };
+        };
+        responses: {
+            /** @description Moved record and ordering revision. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordMoveResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getOverview: {
+        parameters: {
+            query?: {
+                period?: "month" | "year" | "custom" | "all";
+                year?: number;
+                month?: number;
+                date_from?: components["parameters"]["DateFrom"];
+                date_to?: components["parameters"]["DateTo"];
+                interval?: components["parameters"]["Interval"];
+                /** @description One-based category depth. Defaults to 1. */
+                level?: components["parameters"]["CategoryLevel"];
+                category_id?: components["parameters"]["CategoryFilter"];
+                subtree?: boolean;
+                /** @description Filter original currency. */
+                currency?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Shared-period report. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewReport"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

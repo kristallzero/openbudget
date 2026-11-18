@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import createClient from "openapi-fetch";
 
 import type { components, paths } from "./generated/schema";
@@ -27,33 +28,87 @@ export class APIError extends Error {
   }
 }
 
+export class RegistrationPreferencesError extends Error {
+  constructor(readonly account: Account, readonly preferences: NonNullable<AccountUpdate["preferences"]>) {
+    super("Account created, but the selected preferences could not be saved.");
+  }
+}
+
 let accessToken: string | undefined;
+let refreshAllowed = true;
 let refreshPromise: Promise<string | undefined> | undefined;
+let accountCache: { account: Account; tag: string } | undefined;
+const accountTags = new WeakMap<Account, { tag: string; generation: number }>();
+let pendingAccountWrite: { body: string; etag: string; key: string } | undefined;
+let serverGeneration = 0;
+const serverStorageKey = "openbudget.server";
+
+export function getDefaultServerAddress(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL;
+  if (!configured) return window.location.origin;
+  try {
+    const url = new URL(configured);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return window.location.origin;
+    return url.origin;
+  } catch { return window.location.origin; }
+}
+
+export function getServerAddress(): string {
+  return localStorage.getItem(serverStorageKey) || getDefaultServerAddress();
+}
+
+function requireCurrentGeneration(generation: number): void {
+  if (generation !== serverGeneration) throw new DOMException("Server changed during request.", "AbortError");
+}
+
+export function setServerAddress(address: string): void {
+  const url = new URL(address);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("Enter a server origin, including http:// or https://.");
+  }
+  const normalized = url.origin;
+  if (normalized === getServerAddress()) return;
+  if (normalized === getDefaultServerAddress()) localStorage.removeItem(serverStorageKey);
+  else localStorage.setItem(serverStorageKey, normalized);
+  serverGeneration++;
+  refreshAllowed = false;
+  rememberToken(undefined);
+  pendingAccountWrite = undefined;
+  pendingCategoryKeys.clear();
+  refreshPromise = undefined;
+  client = makeClient();
+}
+
 
 function rememberToken(token: string | undefined) {
   accessToken = token;
+  if (!token) accountCache = undefined;
 }
 
 async function refreshAccessToken(): Promise<string | undefined> {
   if (!refreshPromise) {
-    refreshPromise = fetch("/api/v1/auth/refresh", {
+    const generation = serverGeneration;
+    const request = fetch(`${getServerAddress()}/api/v1/auth/refresh`, {
       method: "POST",
       credentials: "include",
     })
       .then(async (response) => {
         if (!response.ok) return undefined;
         const body = (await response.json()) as TokenResponse;
+        if (generation !== serverGeneration) return undefined;
         rememberToken(body.access_token);
         return body.access_token;
       })
       .finally(() => {
-        refreshPromise = undefined;
+        if (refreshPromise === request) refreshPromise = undefined;
       });
+    refreshPromise = request;
   }
   return refreshPromise;
 }
 
 async function authenticatedFetch(input: Request): Promise<Response> {
+  const generation = serverGeneration;
   const request = new Request(input);
   const pathname = new URL(request.url).pathname;
   const isAuthenticationRequest = pathname.startsWith("/api/v1/auth/");
@@ -62,30 +117,44 @@ async function authenticatedFetch(input: Request): Promise<Response> {
   }
   const retry = request.clone();
   const response = await fetch(request);
-  if (response.status !== 401 || isAuthenticationRequest) return response;
+  requireCurrentGeneration(generation);
+  if (response.status !== 401 || isAuthenticationRequest || !refreshAllowed) return response;
 
   const refreshed = await refreshAccessToken();
+  requireCurrentGeneration(generation);
   if (!refreshed) {
     rememberToken(undefined);
     window.dispatchEvent(new Event("openbudget:unauthorized"));
     return response;
   }
   retry.headers.set("Authorization", `Bearer ${refreshed}`);
-  return fetch(retry);
+  const retried = await fetch(retry);
+  requireCurrentGeneration(generation);
+  return retried;
 }
 
-const client = createClient<paths>({
-  baseUrl: new URL("/api/v1", window.location.origin).toString(),
-  credentials: "include",
-  fetch: authenticatedFetch,
-});
+function makeClient() {
+  return createClient<paths>({
+    baseUrl: new URL("/api/v1", getServerAddress()).toString(),
+    credentials: "include",
+    fetch: authenticatedFetch,
+  });
+}
+let client = makeClient();
+
+async function checked<T>(request: Promise<T>): Promise<T> {
+  const generation = serverGeneration;
+  const result = await request;
+  requireCurrentGeneration(generation);
+  return result;
+}
 
 function unwrap<T>(result: { data?: T; error?: ErrorResponse; response: Response }): T {
   if (result.response.ok) return result.data as T;
   throw new APIError(
-    result.error?.error.message ?? "Request failed.",
+    result.error?.error?.message ?? "Request failed.",
     result.response.status,
-    result.error?.error.code ?? "REQUEST_FAILED",
+    result.error?.error?.code ?? "REQUEST_FAILED",
   );
 }
 
@@ -95,61 +164,267 @@ export async function restoreSession(): Promise<Account | undefined> {
   return getAccount();
 }
 
+function deviceTimezone(): string {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!zone || zone === "Local") return "UTC";
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return zone;
+  } catch { return "UTC"; }
+}
+
 export async function authenticate(mode: "login" | "register", credentials: Credentials): Promise<Account> {
+  const priorRefresh = refreshPromise;
+  const generation = ++serverGeneration;
+  refreshAllowed = false;
+  rememberToken(undefined);
+  pendingAccountWrite = undefined;
+  pendingCategoryKeys.clear();
+  if (priorRefresh) { try { await priorRefresh; } catch { /* Authentication can still proceed. */ } }
+  requireCurrentGeneration(generation);
   const result = mode === "login"
-    ? await client.POST("/auth/login", { body: credentials })
-    : await client.POST("/auth/register", { body: credentials });
+    ? await checked(client.POST("/auth/login", { body: credentials }))
+    : await checked(client.POST("/auth/register", { body: { ...credentials, timezone: deviceTimezone() } }));
   const token = unwrap<TokenResponse>(result);
+  requireCurrentGeneration(generation);
   rememberToken(token.access_token);
-  return getAccount();
+  refreshAllowed = true;
+  pendingCategoryKeys.clear();
+  const account = await getAccount();
+  const language = localStorage.getItem("openbudget.auth.language"); const theme = localStorage.getItem("openbudget.theme"); const dateFormat = localStorage.getItem("openbudget.date_format");
+  const preferences: NonNullable<AccountUpdate["preferences"]> = {};
+  if ((language === "en" || language === "ru") && account.preferences.language !== language) preferences.language = language;
+  if ((theme === "system" || theme === "light" || theme === "dark") && account.preferences.theme !== theme) preferences.theme = theme;
+  if ((dateFormat === "DD.MM.YYYY" || dateFormat === "MM/DD/YYYY" || dateFormat === "YYYY-MM-DD") && account.preferences.date_format !== dateFormat) preferences.date_format = dateFormat;
+  if (mode === "register" && Object.keys(preferences).length) {
+    try { return await updateAccount({ preferences }, account); }
+    catch { requireCurrentGeneration(generation); throw new RegistrationPreferencesError(account, preferences); }
+  }
+  return account;
 }
 
 export async function logout(): Promise<void> {
-  const result = await client.POST("/auth/logout");
+  const priorRefresh = refreshPromise;
+  const generation = ++serverGeneration;
+  refreshAllowed = false;
+  rememberToken(undefined);
+  pendingAccountWrite = undefined;
+  pendingCategoryKeys.clear();
+  if (priorRefresh) { try { await priorRefresh; } catch { /* Still attempt to revoke the cookie. */ } }
+  requireCurrentGeneration(generation);
+  const result = await checked(client.POST("/auth/logout"));
+  requireCurrentGeneration(generation);
   unwrap<void>(result);
   rememberToken(undefined);
+  pendingAccountWrite = undefined;
+  pendingCategoryKeys.clear();
+}
+
+function readAccount(result: { data?: Account; error?: ErrorResponse; response: Response }, generation: number): Account {
+  const account = unwrap<Account>(result);
+  const tag = result.response.headers.get("ETag");
+  accountCache = tag ? { account, tag } : undefined;
+  if (tag) accountTags.set(account, { tag, generation });
+  return account;
 }
 
 export async function getAccount(): Promise<Account> {
-  return unwrap<Account>(await client.GET("/account"));
+  const generation = serverGeneration;
+  const cached = accountCache;
+  const result = await checked(client.GET("/account", {
+    cache: "no-store",
+    params: { header: cached ? { "If-None-Match": cached.tag } : {} },
+  }));
+  requireCurrentGeneration(generation);
+  if (result.response.status === 304 && cached && accountCache) return cached.account;
+  return readAccount(result, generation);
 }
 
-export async function updateAccount(body: AccountUpdate): Promise<Account> {
-  return unwrap<Account>(await client.PATCH("/account", { body }));
+export async function updateAccount(body: AccountUpdate, source: Account): Promise<Account> {
+  const generation = serverGeneration;
+  const version = accountTags.get(source);
+  const expectedTag = version?.generation === generation ? version.tag : undefined;
+  if (!expectedTag) throw new APIError("Reload your account before saving.", 428, "PRECONDITION_REQUIRED");
+  const serialized = JSON.stringify(body);
+  if (!pendingAccountWrite || pendingAccountWrite.body !== serialized || pendingAccountWrite.etag !== expectedTag) {
+    pendingAccountWrite = { body: serialized, etag: expectedTag, key: crypto.randomUUID() };
+  }
+  const result = await checked(client.PATCH("/account", { body, params: { header: { "If-Match": expectedTag, "Idempotency-Key": pendingAccountWrite.key } } }));
+  requireCurrentGeneration(generation);
+  const account = readAccount(result, generation);
+  pendingAccountWrite = undefined;
+  return account;
 }
 
+export type CategoryTree = components["schemas"]["CategoryTree"];
+export type CategoryMove = components["schemas"]["CategoryMove"];
+type CategorySort = NonNullable<paths["/categories"]["get"]["parameters"]["query"]["sort"]>;
+const pendingCategoryKeys = new Map<string, string>();
+function categoryKey(operation: string, payload: unknown): [string, string] {
+  const identity = `${operation}:${JSON.stringify(payload)}`;
+  let key = pendingCategoryKeys.get(identity);
+  if (!key) { key = crypto.randomUUID(); pendingCategoryKeys.set(identity, key); }
+  return [identity, key];
+}
+export async function getCategoryTree(recordType: RecordType, sort: CategorySort = "manual", direction: "asc" | "desc" = "asc"): Promise<CategoryTree> {
+  const result = await checked(client.GET("/categories", { params: { query: { record_type: recordType, sort, direction } } }));
+  const tree = unwrap(result);
+  if (!tree || !Array.isArray(tree.items) || typeof tree.order_revision !== "string") {
+    throw new APIError("The server returned an incompatible category response. Check that the web app and server versions match.", result.response.status, "INCOMPATIBLE_CATEGORY_RESPONSE");
+  }
+  return tree;
+}
 export async function listCategories(recordType: RecordType): Promise<Category[]> {
-  return unwrap<Category[]>(await client.GET("/categories", { params: { query: { record_type: recordType } } }));
+  return (await getCategoryTree(recordType)).items;
 }
-
 export async function createCategory(body: CategoryCreate): Promise<Category> {
-  return unwrap<Category>(await client.POST("/categories", { body }));
+  const [identity, key] = categoryKey("create", body);
+  const result = unwrap<Category>(await checked(client.POST("/categories", { body, params: { header: { "Idempotency-Key": key } } })));
+  pendingCategoryKeys.delete(identity);
+  return result;
 }
-
+export async function updateCategory(category: Category, name: string): Promise<Category> {
+  const body = { name };
+  const [identity, key] = categoryKey("update", { id: category.id, etag: category.etag, body });
+  const result = unwrap<Category>(await checked(client.PATCH("/categories/{category_id}", { body, params: { path: { category_id: category.id }, header: { "If-Match": category.etag, "Idempotency-Key": key } } })));
+  pendingCategoryKeys.delete(identity);
+  return result;
+}
+export async function moveCategory(category: Category, body: CategoryMove): Promise<components["schemas"]["CategoryMoveResult"]> {
+  const [identity, key] = categoryKey("move", { id: category.id, etag: category.etag, body });
+  const result = unwrap(await checked(client.POST("/categories/{category_id}/move", { body, params: { path: { category_id: category.id }, header: { "If-Match": category.etag, "Idempotency-Key": key } } })));
+  pendingCategoryKeys.delete(identity);
+  return result;
+}
 export async function getCategoryDeletionPreview(categoryID: number): Promise<CategoryDeletionPreview> {
-  return unwrap<CategoryDeletionPreview>(await client.GET("/categories/{category_id}/deletion-preview", { params: { path: { category_id: categoryID } } }));
+  return unwrap<CategoryDeletionPreview>(await checked(client.GET("/categories/{category_id}/deletion-preview", { params: { path: { category_id: categoryID } } })));
+}
+export async function deleteCategory(categoryID: number, preview: CategoryDeletionPreview, etag: string): Promise<void> {
+  const [identity, key] = categoryKey("delete", { categoryID, preview, etag });
+  unwrap<void>(await checked(client.DELETE("/categories/{category_id}", { params: { path: { category_id: categoryID }, query: { expected_category_count: preview.category_count, expected_record_count: preview.record_count, expected_snapshot: preview.snapshot }, header: { "If-Match": etag, "Idempotency-Key": key } } })));
+  pendingCategoryKeys.delete(identity);
 }
 
-export async function deleteCategory(categoryID: number, preview: CategoryDeletionPreview): Promise<void> {
-  unwrap<void>(await client.DELETE("/categories/{category_id}", { params: { path: { category_id: categoryID }, query: { expected_category_count: preview.category_count, expected_record_count: preview.record_count, expected_snapshot: preview.snapshot } } }));
+export type RecordFilters = NonNullable<paths["/records"]["get"]["parameters"]["query"]>;
+export type RecordUpdate = components["schemas"]["UpdateRecordRequest"];
+export type RecordMove = components["schemas"]["RecordMove"];
+export async function getExchangeQuote(currency: string, date: string): Promise<components["schemas"]["ExchangeQuote"]> {
+  return unwrap(await checked(client.GET("/rates/quote", { params: { query: { currency, date } } })));
 }
-
-export async function listRecords(recordType: RecordType): Promise<components["schemas"]["RecordsPage"]> {
-  return unwrap(await client.GET("/records", { params: { query: { record_type: recordType } } }));
+export async function listRecords(filters: RecordFilters | RecordType = { record_type: "all" }): Promise<components["schemas"]["RecordsPage"]> {
+  const query = typeof filters === "string" ? { record_type: filters } : filters;
+  return unwrap(await checked(client.GET("/records", { params: { query } })));
 }
-
+export async function getRecord(recordID: number): Promise<RecordItem> {
+  return unwrap(await checked(client.GET("/records/{record_id}", { params: { path: { record_id: recordID } } })));
+}
 export async function createRecord(body: RecordCreate): Promise<RecordItem> {
-  return unwrap<RecordItem>(await client.POST("/records", { body }));
+  const [identity, key] = categoryKey("record-create", body);
+  const result = unwrap(await checked(client.POST("/records", { body, params: { header: { "Idempotency-Key": key } } })));
+  pendingCategoryKeys.delete(identity);
+  return result;
+}
+export async function updateRecord(record: RecordItem, body: RecordUpdate): Promise<RecordItem> {
+  const [identity, key] = categoryKey("record-update", { id: record.id, etag: record.etag, body });
+  const result = unwrap(await checked(client.PATCH("/records/{record_id}", { body, params: { path: { record_id: record.id }, header: { "If-Match": record.etag, "Idempotency-Key": key } } })));
+  pendingCategoryKeys.delete(identity);
+  return result;
+}
+export async function moveRecord(record: RecordItem, body: RecordMove): Promise<components["schemas"]["RecordMoveResult"]> {
+  const [identity, key] = categoryKey("record-move", { id: record.id, etag: record.etag, body });
+  const result = unwrap(await checked(client.POST("/records/{record_id}/move", { body, params: { path: { record_id: record.id }, header: { "If-Match": record.etag, "Idempotency-Key": key } } })));
+  pendingCategoryKeys.delete(identity);
+  return result;
+}
+export async function deleteRecord(record: RecordItem): Promise<void> {
+  const [identity, key] = categoryKey("record-delete", { id: record.id, etag: record.etag });
+  unwrap<void>(await checked(client.DELETE("/records/{record_id}", { params: { path: { record_id: record.id }, header: { "If-Match": record.etag, "Idempotency-Key": key } } })));
+  pendingCategoryKeys.delete(identity);
 }
 
-export async function deleteRecord(recordID: number): Promise<void> {
-  unwrap<void>(await client.DELETE("/records/{record_id}", { params: { path: { record_id: recordID } } }));
+export type ImportJob = components["schemas"]["ImportJob"];
+export type ImportConfig = components["schemas"]["ImportConfig"];
+export class ImportUploadError extends APIError {
+  constructor(message: string, status: number, code: string, readonly sheets: string[]) { super(message, status, code); }
+}
+export async function importUploadKey(account: Account, file: File, format: "csv" | "tsv" | "xlsx", sheet?: string): Promise<string> {
+  const generation = serverGeneration; const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer()); requireCurrentGeneration(generation);
+  const digest = Array.from(new Uint8Array(hash), (value) => value.toString(16).padStart(2, "0")).join("");
+  return currencyWriteKey(account, "import-upload", { digest, format, sheet: sheet ?? "" })[1];
+}
+export async function createImport(account: Account, file: File, format: "csv" | "tsv" | "xlsx", key: string, sheet?: string): Promise<ImportJob> {
+  const generation = serverGeneration; const url = new URL("/api/v1/imports", getServerAddress()); url.searchParams.set("format", format); if (sheet) url.searchParams.set("sheet", sheet);
+  const response = await authenticatedFetch(new Request(url, { method: "POST", credentials: "include", headers: { "Content-Type": "application/octet-stream", "Idempotency-Key": key }, body: file }));
+  const raw = await response.text(); requireCurrentGeneration(generation);
+  let data: { error?: { message?: string; code?: string }; sheets?: string[] } & Partial<ImportJob> = {};
+  try { data = raw ? JSON.parse(raw) : {}; } catch { /* An old server may return plain text. */ }
+  if (!response.ok) throw new ImportUploadError(data.error?.message ?? "Import failed.", response.status, data.error?.code ?? "REQUEST_FAILED", data.sheets ?? []);
+  clearCreateKey(account, "import-upload", key);
+  return data as ImportJob;
+}
+export async function getImport(id: string): Promise<ImportJob> { return unwrap(await checked(client.GET("/imports/{job_id}", { params: { path: { job_id: id } } }))); }
+export async function getImportByKey(account: Account, key: string): Promise<ImportJob> { const result = unwrap<ImportJob>(await checked(client.GET("/imports/status", { params: { query: { key } } }))); clearCreateKey(account, "import-upload", key); return result; }
+export async function configureImport(account: Account, job: ImportJob, body: ImportConfig): Promise<ImportJob> {
+  const [identity, key] = currencyWriteKey(account, "import-config", { id: job.id, etag: job.etag, body });
+  const result = unwrap(await checked(client.PATCH("/imports/{job_id}", { body, params: { path: { job_id: job.id }, header: { "If-Match": job.etag, "Idempotency-Key": key } } })));
+  localStorage.removeItem(identity); return result;
+}
+export async function finishImport(account: Account, job: ImportJob, action: "commit" | "cancel", confirm_partial = false): Promise<ImportJob> {
+  const [identity, key] = currencyWriteKey(account, `import-${action}`, { id: job.id, etag: job.etag, confirm_partial });
+  const params = { path: { job_id: job.id }, header: { "If-Match": job.etag, "Idempotency-Key": key } };
+  const response = action === "commit" ? await checked(client.POST("/imports/{job_id}/commit", { body: { confirm_partial }, params })) : await checked(client.POST("/imports/{job_id}/cancel", { params }));
+  const result = unwrap(response); localStorage.removeItem(identity); return result;
 }
 
-export async function getBreakdown(recordType: RecordType, level = 1): Promise<Breakdown> {
-  return unwrap<Breakdown>(await client.GET("/analytics/category-breakdown", { params: { query: { record_type: recordType, level } } }));
+export type ExportQuery = NonNullable<paths["/exports"]["get"]["parameters"]["query"]>;
+export async function exportRecords(query: ExportQuery): Promise<Blob> {
+  const result = await checked(client.GET("/exports", { params: { query }, parseAs: "blob" }));
+  return unwrap<Blob>(result);
+}
+
+export type CurrencyJob = components["schemas"]["CurrencyJob"];
+function currencyWriteKey(account: Account, action: string, body: unknown): [string, string] {
+  const identity = `openbudget.currency-write:${getServerAddress()}:${account.id}:${action}:${JSON.stringify(body)}`;
+  let key = localStorage.getItem(identity);
+  if (!key) { key = crypto.randomUUID(); localStorage.setItem(identity, key); }
+  return [identity, key];
+}
+function clearCreateKey(account: Account, action: "create" | "import-upload", key: string): void {
+  const prefix = `openbudget.currency-write:${getServerAddress()}:${account.id}:${action}:`;
+  for (let i = localStorage.length - 1; i >= 0; i--) { const name = localStorage.key(i); if (name?.startsWith(prefix) && localStorage.getItem(name) === key) localStorage.removeItem(name); }
+}
+export function currencyJobCreateKey(account: Account, target: string): string { return currencyWriteKey(account, "create", { target_currency: target })[1]; }
+export async function getCurrencyJobByKey(account: Account, key: string): Promise<CurrencyJob> { const result = unwrap<CurrencyJob>(await checked(client.GET("/currency-jobs/status", { params: { query: { key } } }))); clearCreateKey(account, "create", key); return result; }
+export async function createCurrencyJob(account: Account, target_currency: string): Promise<CurrencyJob> {
+  const body = { target_currency }; const [identity, key] = currencyWriteKey(account, "create", body);
+  const result = unwrap(await checked(client.POST("/currency-jobs", { body, params: { header: { "Idempotency-Key": key } } })));
+  localStorage.removeItem(identity); return result;
+}
+export async function getCurrencyJob(id: string): Promise<CurrencyJob> {
+  return unwrap(await checked(client.GET("/currency-jobs/{job_id}", { params: { path: { job_id: id } } })));
+}
+export async function resolveCurrencyJobRow(account: Account, job: CurrencyJob, recordID: number, body: { manual_rate?: string; approved?: boolean }): Promise<CurrencyJob> {
+  const [identity, key] = currencyWriteKey(account, "resolve", { job: job.id, etag: job.etag, recordID, body });
+  const result = unwrap(await checked(client.PATCH("/currency-jobs/{job_id}/records/{record_id}", { body, params: { path: { job_id: job.id, record_id: recordID }, header: { "If-Match": job.etag, "Idempotency-Key": key } } })));
+  localStorage.removeItem(identity); return result;
+}
+export async function changeCurrencyJob(account: Account, job: CurrencyJob, action: "refresh" | "apply" | "cancel"): Promise<CurrencyJob> {
+  const [identity, key] = currencyWriteKey(account, action, { job: job.id, etag: job.etag });
+  const options = { params: { path: { job_id: job.id }, header: { "If-Match": job.etag, "Idempotency-Key": key } } };
+  const response = action === "refresh" ? await checked(client.POST("/currency-jobs/{job_id}/refresh", options)) : action === "apply" ? await checked(client.POST("/currency-jobs/{job_id}/apply", options)) : await checked(client.POST("/currency-jobs/{job_id}/cancel", options));
+  const result = unwrap(response); localStorage.removeItem(identity); return result;
+}
+
+export type OverviewQuery = NonNullable<paths["/analytics/overview"]["get"]["parameters"]["query"]>;
+export type OverviewReport = components["schemas"]["OverviewReport"];
+export async function getOverview(query: OverviewQuery): Promise<OverviewReport> {
+  return unwrap(await checked(client.GET("/analytics/overview", { params: { query } })));
+}
+
+export async function getBreakdown(recordType: RecordType, level = 1, scope: { date_from?: string; date_to?: string; root_category_id?: number } = {}): Promise<Breakdown> {
+  return unwrap<Breakdown>(await checked(client.GET("/analytics/category-breakdown", { params: { query: { record_type: recordType, level, ...scope } } })));
 }
 
 export async function getTimeSeries(): Promise<TimeSeries> {
-  return unwrap<TimeSeries>(await client.GET("/analytics/timeseries", { params: { query: { interval: "month" } } }));
+  return unwrap<TimeSeries>(await checked(client.GET("/analytics/timeseries", { params: { query: { interval: "month" } } })));
 }

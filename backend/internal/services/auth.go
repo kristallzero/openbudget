@@ -111,6 +111,13 @@ func (s *Service) Register(ctx context.Context, request models.RegisterRequest) 
 	if !validPassword(request.Password) {
 		return models.User{}, "", "", apperrors.New(apperrors.Validation, "Password must contain 8 to 128 characters, including letters and digits.")
 	}
+	timezone := request.Timezone
+	if timezone == "" {
+		timezone = "UTC"
+	}
+	if _, err := time.LoadLocation(timezone); timezone == "Local" || err != nil {
+		return models.User{}, "", "", apperrors.New(apperrors.Validation, "Timezone must be a valid IANA timezone.")
+	}
 	hash, err := hashPassword(request.Password)
 	if err != nil {
 		return models.User{}, "", "", err
@@ -119,7 +126,7 @@ func (s *Service) Register(ctx context.Context, request models.RegisterRequest) 
 	if err != nil {
 		return models.User{}, "", "", err
 	}
-	user, err := s.repo.CreateUserWithSession(ctx, request.Email, hash, refresh, time.Now().Add(30*24*time.Hour))
+	user, err := s.repo.CreateUserWithSession(ctx, request.Email, hash, refresh, timezone, time.Now().Add(30*24*time.Hour))
 	if err != nil {
 		return user, "", "", translateStoreError(err, "Account")
 	}

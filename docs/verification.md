@@ -1,0 +1,106 @@
+# Web and API verification
+
+Verification date: 2026-11-15. Version: `0.1.0-dev`.
+These results describe the implemented web/API delivery, not a published release.
+
+## Automated checks
+
+The complete Go suite passed against two fresh, isolated PostgreSQL 18
+databases. The initial migration applied to both; an up/down/up round trip
+left zero public tables after down and recreated the schema successfully.
+Both database variables were supplied, and the suite ran without `-short`.
+No database tests were skipped.
+
+Set `TEST_DATABASE_URL` and `TEST_HTTP_DATABASE_URL` to separate disposable
+databases with the current schema before running:
+
+```sh
+cd backend
+go test ./... -p 1 -count=1 -coverpkg=./... -coverprofile=coverage.out
+go tool cover -func=coverage.out
+```
+
+Aggregate backend statement coverage was **75.8%**, with all application
+packages included. The HTTP suite exercises exact money, conditional writes,
+idempotent replay, reporting intervals, account isolation, currency-history
+approval/application, imports and exports.
+
+The web suite passed **113 tests in 17 files**, plus TypeScript and the
+production build:
+
+```sh
+npm --prefix web run lint
+npm --prefix web run test:coverage
+npm --prefix web run build
+npm --prefix web run check:api
+node scripts/check-openapi.mjs
+node scripts/setup-agents.mjs --check
+git diff --check
+```
+
+| Web metric | Coverage |
+| --- | ---: |
+| Statements | 82.76% |
+| Branches | 77.09% |
+| Functions | 76.32% |
+| Lines | 91.02% |
+
+Web coverage includes handwritten source; only tests and generated contract
+types are excluded. All four metrics exceed the 75% target. Generated OpenAPI
+JSON and TypeScript types were current; agent adapters were current. MUI and
+Emotion imports, dependencies and generated style residue were absent.
+
+## Financial and file boundaries
+
+- Exact conversion fixtures cover zero-, two- and three-decimal currencies,
+  18-digit rates, half-even ties and aggregation of rounded operation totals.
+- Import HTTP tests cover CSV, TSV and XLSX, exactly 10 MiB and one byte over,
+  and 10,000 versus 10,001 data rows. An integration test commits 10,000 rows.
+- The 120-row fixture requires explicit duplicate and partial-import decisions.
+  With a seeded known ID and possible duplicate, Skip adds 115, skips two and
+  rejects three; Add as new adds 116, skips one and rejects three.
+- Transaction receipts, import rollback, stale previews, manual-rate approval,
+  proposed category-path conflicts and case-insensitive duplicates have
+  regression checks. Committed validation reports retain the reviewed rows and
+  reasons through status recovery rather than reclassifying inserted records.
+- Export tests traverse 1,001 records in all three formats, preserving exact
+  strings, paths and source identities. Concurrent snapshot/provenance changes
+  reject the export before file headers are sent.
+
+## Browser checks
+
+The built web application was checked against an isolated API/database.
+Earlier functional checks also exercised the development server.
+
+- Custom-server selection, registration, login and reload restoration; explicit
+  pre-auth language/theme/date choices and account preference persistence.
+- Category creation, edits, subtree moves, keyboard sibling reordering,
+  deletion-preview cancellation and persistence after reload.
+- Transaction creation/editing, inline category creation preserving a draft,
+  exact decimal-comma entry, retained rates after amount/date changes and
+  keyboard ordering. Reordering persisted without changing the modification
+  timestamp; drag announcements included localized record details.
+- A 12.34 USD operation was previewed as 19 JPY at a manual rate of 1.5.
+  Application was disabled until approval. Apply/reload recovery, return to USD
+  and preservation of the original amount were checked.
+- A 120-row browser import added 116, skipped one possible duplicate and
+  rejected three invalid rows. This browser account had no seeded known ID.
+  After reload, its downloaded validation report still contained all 120 rows
+  and the three rejection reasons.
+- Browser export contained all 117 matching records while only the first
+  100 records were loaded in the journal.
+- Reporting totals matched the journal. Applied periods, direct-category versus
+  subtree scope, contributing-record links, return position and journal search
+  restoration were checked. Scroll restoration also has a Strict Mode
+  regression test.
+- English/dark and Russian/light screens, 1440 px desktop and 360 px phone
+  layouts, bottom navigation and localized calendars were inspected. The phone
+  view had no page-level horizontal overflow; calendar cells measured 44 × 44 px.
+
+## Verification limits
+
+Physical touch devices and a native screen-reader session were not exercised;
+keyboard interaction, accessible names and live announcements were checked.
+Docker was unavailable, so container startup and the Nginx import-size/version
+manifest locations were not runtime-tested. The production build passed with
+a non-fatal bundle-size warning. No deployment was performed.

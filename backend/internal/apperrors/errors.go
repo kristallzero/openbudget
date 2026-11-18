@@ -7,11 +7,13 @@ import (
 type Kind string
 
 const (
-	Validation   Kind = "validation"
-	NotFound     Kind = "not_found"
-	Conflict     Kind = "conflict"
-	Unauthorized Kind = "unauthorized"
-	Internal     Kind = "internal"
+	PreconditionFailed  Kind = "precondition_failed"
+	IdempotencyConflict Kind = "idempotency_conflict"
+	Validation          Kind = "validation"
+	NotFound            Kind = "not_found"
+	Conflict            Kind = "conflict"
+	Unauthorized        Kind = "unauthorized"
+	Internal            Kind = "internal"
 )
 
 type Error struct {

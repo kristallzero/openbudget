@@ -5,21 +5,21 @@ import { flattenCategories, maxCategoryLevel, todayLocal } from "./helpers";
 
 describe("budget helpers", () => {
   it("flattens a category tree and retains its depth", () => {
-    const categories: Category[] = [{ id: 1, parent_id: null, name: "Root", children: [{ id: 2, parent_id: 1, name: "Child", children: [] }] }];
+    const categories: Category[] = [{ id: 1, parent_id: null, name: "Root", record_type: "expense", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", etag: "\"1\"", children: [{ id: 2, parent_id: 1, name: "Child", record_type: "expense", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", etag: "\"1\"", children: [] }] }];
     expect(flattenCategories(categories).map(({ category, depth }) => [category.name, depth])).toEqual([["Root", 0], ["Child", 1]]);
   });
 
   it("offers levels up to the deepest child, including trees without categories", () => {
     const categories: Category[] = [
-      { id: 1, parent_id: null, name: "Food", children: [
-        { id: 2, parent_id: 1, name: "Groceries", children: [
-          { id: 3, parent_id: 2, name: "Produce", children: [] },
+      { id: 1, parent_id: null, name: "Food", record_type: "expense", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", etag: "\"1\"", children: [
+        { id: 2, parent_id: 1, name: "Groceries", record_type: "expense", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", etag: "\"1\"", children: [
+          { id: 3, parent_id: 2, name: "Produce", record_type: "expense", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", etag: "\"1\"", children: [] },
         ] },
       ] },
-      { id: 4, parent_id: null, name: "Housing", children: [] },
+      { id: 4, parent_id: null, name: "Housing", record_type: "expense", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", etag: "\"1\"", children: [] },
     ];
     expect(maxCategoryLevel(categories)).toBe(3);
-    expect(maxCategoryLevel([{ id: 4, parent_id: null, name: "Housing", children: [] }])).toBe(1);
+    expect(maxCategoryLevel([{ id: 4, parent_id: null, name: "Housing", record_type: "expense", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", etag: "\"1\"", children: [] }])).toBe(1);
     expect(maxCategoryLevel([])).toBe(1);
   });
 

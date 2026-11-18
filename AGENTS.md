@@ -8,9 +8,10 @@ actual web flow before deciding what still needs to be built.
 
 ## Scope and workflow
 
-- Use the current request and accepted decisions to define scope. For coursework,
-  consult `.coursework.local/TODO.md` when present. In a clean clone, use the
-  task description and checked-in docs. Keep the backlog and task notes private.
+- Use the current request, accepted decisions, and checked-in documentation to
+  define scope. Keep personal planning notes and local backlogs private.
+- Keep shared repository and design artifacts focused on the product. Do not
+  include personal background or private task context in shared materials.
 - Read [backend rules](backend/AGENTS.md) or [web rules](web/AGENTS.md) before
   touching those workspaces. Check Git status and preserve existing work.
 - Trace the affected behavior, identify dependencies and observable acceptance
@@ -20,10 +21,13 @@ actual web flow before deciding what still needs to be built.
 - Keep the monorepo and treat `api/openapi.yaml` as the contract source. After
   changing it, run `./scripts/generate-openapi.sh` and
   `npm --prefix web run generate:api`. Keep API and repository documentation
-  in English. Follow the existing handler → service → repository direction
+  in English. English is the primary language for the product, design, and
+  source copy; provide Russian localization and Russian design variants too.
+  Follow the existing handler → service → repository direction
   and use native `pgx/v5` and `pgxpool`.
-- Keep coursework work within its active stage. Platform and stack choices for
-  future clients belong to the design stage. CI/CD is outside coursework scope.
+- Keep work within the active task and agreed implementation stage. Settle
+  platform and stack choices before adding future clients. Do not add CI/CD
+  without an explicit request.
   Keep credentials in the client or environment, separate from tracked files
   and local notes. Use an isolated local database for mutation and smoke checks.
 

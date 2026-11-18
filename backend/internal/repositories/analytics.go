@@ -145,7 +145,7 @@ func (r *Repository) Series(ctx context.Context, userID int64, from, to, interva
 	periodExpression := map[string]string{
 		"day":       "date_trunc('day', r.occurred_on)::date",
 		"week":      "date_trunc('week', r.occurred_on)::date",
-		"fortnight": "(date_trunc('week', r.occurred_on)::date - (((extract(week from r.occurred_on)::int - 1) % 2) * interval '7 days'))::date",
+		"fortnight": "(date '1970-01-05' + (floor((r.occurred_on - date '1970-01-05')::numeric / 14)::int * 14))",
 		"month":     "date_trunc('month', r.occurred_on)::date",
 		"quarter":   "date_trunc('quarter', r.occurred_on)::date",
 		"year":      "date_trunc('year', r.occurred_on)::date",

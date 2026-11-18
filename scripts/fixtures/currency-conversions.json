@@ -1,0 +1,18 @@
+{
+  "rounding": "half_even_per_operation",
+  "cases": [
+    {"currency":"KWD","amount":"1.005","target":"USD","rate":"1","expected":"1.00"},
+    {"currency":"KWD","amount":"1.015","target":"USD","rate":"1","expected":"1.02"},
+    {"currency":"USD","amount":"0.01","target":"EUR","rate":"0.5","expected":"0.00"},
+    {"currency":"USD","amount":"0.03","target":"EUR","rate":"0.5","expected":"0.02"},
+    {"currency":"USD","amount":"0.05","target":"EUR","rate":"0.5","expected":"0.02"},
+    {"currency":"USD","amount":"0.07","target":"EUR","rate":"0.5","expected":"0.04"},
+    {"currency":"JPY","amount":"123","target":"USD","rate":"0.00718","expected":"0.88"},
+    {"currency":"KWD","amount":"1.234","target":"USD","rate":"3.25","expected":"4.01"},
+    {"currency":"USD","amount":"1.01","target":"JPY","rate":"50","expected":"50"},
+    {"currency":"USD","amount":"1.03","target":"JPY","rate":"50","expected":"52"},
+    {"currency":"JPY","amount":"101","target":"KWD","rate":"0.5","expected":"50.500"},
+    {"currency":"KWD","amount":"12.345","target":"USD","rate":"1.123456789012345678","expected":"13.87"}
+  ],
+  "aggregate_case": {"currency":"USD","amounts":["0.01","0.01"],"target":"EUR","rate":"0.5","expected":"0.00"}
+}

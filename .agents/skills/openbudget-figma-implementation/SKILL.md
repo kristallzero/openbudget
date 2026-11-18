@@ -9,7 +9,8 @@ description: Implement an agreed Figma screen or interaction as OpenBudget UI co
    frame, viewport, and interaction states. Use the client's Figma
    design-to-code workflow when available. With screenshots or a written
    spec, identify any design details that cannot be confirmed.
-2. Map the design to existing MUI components, theme tokens, form and query
+2. Map the design to React Aria Components, the owned Material 3 Expressive
+   UI kit, shared tokens, form and query
    patterns, and the typed API client. Check contract support before adding
    behavior depicted in the design. Keep layout changes within the agreed flow.
 3. Implement interactions and relevant loading, empty, error, and validation

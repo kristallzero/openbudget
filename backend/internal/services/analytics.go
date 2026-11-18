@@ -6,6 +6,7 @@ import (
 
 	"github.com/kristallzero/openbudget/backend/internal/apperrors"
 	"github.com/kristallzero/openbudget/backend/internal/models"
+	"github.com/kristallzero/openbudget/backend/internal/money"
 )
 
 var validIntervals = map[string]struct{}{
@@ -56,4 +57,50 @@ func (s *Service) Series(ctx context.Context, userID int64, from, to, interval s
 	}
 	series, err := s.repo.Series(ctx, userID, from, to, interval)
 	return series, translateStoreError(err, "Analytics")
+}
+
+func (s *Service) BreakdownExact(ctx context.Context, userID int64, typ models.RecordType, from, to string, root *int64, level int) (models.ExactBreakdown, error) {
+	if typ != models.Income && typ != models.Expense {
+		return models.ExactBreakdown{}, apperrors.New(apperrors.Validation, "Invalid record type.")
+	}
+	if err := validateDateRange(from, to); err != nil {
+		return models.ExactBreakdown{}, err
+	}
+	if level < 1 || level > 5 {
+		return models.ExactBreakdown{}, apperrors.New(apperrors.Validation, "Invalid level.")
+	}
+	v, err := s.repo.BreakdownExact(ctx, userID, typ, from, to, root, level)
+	return v, translateStoreError(err, "Category")
+}
+func (s *Service) SeriesExact(ctx context.Context, userID int64, from, to, interval string) (models.ExactSeries, error) {
+	if err := validateDateRange(from, to); err != nil {
+		return models.ExactSeries{}, err
+	}
+	if _, ok := validIntervals[interval]; !ok {
+		return models.ExactSeries{}, apperrors.New(apperrors.Validation, "Invalid interval.")
+	}
+	v, err := s.repo.SeriesExact(ctx, userID, from, to, interval)
+	return v, translateStoreError(err, "Analytics")
+}
+
+func (s *Service) Report(ctx context.Context, userID int64, filter models.ReportFilter, interval string) (models.Report, error) {
+	if err := validateDateRange(filter.DateFrom, filter.DateTo); err != nil {
+		return models.Report{}, err
+	}
+	if _, ok := validIntervals[interval]; !ok {
+		return models.Report{}, apperrors.New(apperrors.Validation, "Invalid interval.")
+	}
+	if filter.Level < 1 || filter.Level > 5 {
+		return models.Report{}, apperrors.New(apperrors.Validation, "Invalid category level.")
+	}
+	if filter.Subtree && filter.CategoryID == nil {
+		return models.Report{}, apperrors.New(apperrors.Validation, "Subtree requires a category.")
+	}
+	if filter.Currency != "" {
+		if _, ok := money.Precision(filter.Currency); !ok {
+			return models.Report{}, apperrors.New(apperrors.Validation, "Invalid currency.")
+		}
+	}
+	v, err := s.repo.Report(ctx, userID, filter, interval)
+	return v, translateStoreError(err, "Report")
 }

@@ -181,9 +181,30 @@
         ],
         "operationId": "getAccount",
         "summary": "Get the current account",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cached account ETag to revalidate."
+          }
+        ],
         "responses": {
           "200": {
             "$ref": "#/components/responses/Account"
+          },
+          "304": {
+            "description": "The authenticated account representation has not changed. Reuse the cached response.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Opaque account revision."
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -195,13 +216,44 @@
           "Account"
         ],
         "operationId": "updateAccount",
-        "summary": "Update email or password",
+        "summary": "Update account and preferences",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque ETag returned by GET or PATCH."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Reuse for an identical retry."
+          }
+        ],
         "requestBody": {
           "$ref": "#/components/requestBodies/UpdateAccount"
         },
         "responses": {
           "200": {
             "$ref": "#/components/responses/Account"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error"
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -215,11 +267,37 @@
           "Categories"
         ],
         "operationId": "listCategories",
-        "summary": "List the alphabetically ordered category tree",
-        "description": "record_type is required and omitted from category responses.",
+        "summary": "List a category tree",
+        "description": "Sort applies independently to roots and siblings; ties use ascending ID. Name uses case-insensitive Unicode lexical order. The order revision covers both category trees.",
         "parameters": [
           {
             "$ref": "#/components/parameters/RecordType"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "manual",
+                "name",
+                "created_at",
+                "updated_at"
+              ],
+              "default": "manual"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "default": "asc"
+            }
           }
         ],
         "responses": {
@@ -237,6 +315,11 @@
         ],
         "operationId": "createCategory",
         "summary": "Create a category",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "$ref": "#/components/requestBodies/CreateCategory"
         },
@@ -276,8 +359,16 @@
           "Categories"
         ],
         "operationId": "updateCategory",
-        "summary": "Update category name or parent",
-        "description": "Category type is immutable.",
+        "summary": "Update a category name",
+        "description": "Category type is immutable; use the move operation to change parent.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "requestBody": {
           "$ref": "#/components/requestBodies/UpdateCategory"
         },
@@ -299,6 +390,12 @@
         "description": "Expected counts must match the current subtree; otherwise the request returns 409 and no data is deleted.",
         "parameters": [
           {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
             "$ref": "#/components/parameters/ExpectedCategoryCount"
           },
           {
@@ -311,6 +408,61 @@
         "responses": {
           "204": {
             "description": "Category subtree and its records deleted."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/categories/{category_id}/move": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CategoryID"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Categories"
+        ],
+        "operationId": "moveCategory",
+        "summary": "Move a category subtree or reorder siblings",
+        "description": "Supply one destination sibling anchor or omit both to append. Parent changes update only the moved category; pure reorders preserve content timestamps and ETags. A stale order revision returns 412.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryMove"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Moved category and current ordering revision.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryMoveResult"
+                }
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -340,6 +492,651 @@
         }
       }
     },
+    "/exports": {
+      "get": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "exportRecords",
+        "summary": "Export every matching record in the selected order",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "tsv",
+                "xlsx"
+              ],
+              "default": "csv"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "filtered",
+                "all"
+              ],
+              "default": "filtered"
+            }
+          },
+          {
+            "name": "record_type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "income",
+                "expense"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "occurred_on",
+                "created_at",
+                "updated_at"
+              ]
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/DateFrom"
+          },
+          {
+            "$ref": "#/components/parameters/DateTo"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedTo"
+          },
+          {
+            "$ref": "#/components/parameters/AmountMin"
+          },
+          {
+            "$ref": "#/components/parameters/AmountMax"
+          },
+          {
+            "$ref": "#/components/parameters/CategoryFilter"
+          },
+          {
+            "$ref": "#/components/parameters/DescriptionFilter"
+          },
+          {
+            "name": "subtree",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Portable file.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/tab-separated-values": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/imports": {
+      "post": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "createImport",
+        "summary": "Upload a file for mapping and preview",
+        "description": "Upload raw file bytes. Default configurable limits are 10 MiB and 10000 data rows. A workbook with multiple sheets requires sheet selection.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "tsv",
+                "xlsx"
+              ]
+            }
+          },
+          {
+            "name": "sheet",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/ImportJob"
+          },
+          "400": {
+            "description": "Invalid file or sheet selection required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/imports/status": {
+      "get": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "getImportByKey",
+        "summary": "Recover an import by its upload idempotency key",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ImportJob"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/imports/{job_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CurrencyJobID"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "getImport",
+        "summary": "Inspect import mappings, preview or committed result",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ImportJob"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "configureImport",
+        "summary": "Set mappings and duplicate decisions",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportConfig"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ImportJob"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/imports/{job_id}/commit": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CurrencyJobID"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "commitImport",
+        "summary": "Atomically commit accepted rows",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "confirm_partial"
+                ],
+                "properties": {
+                  "confirm_partial": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ImportJob"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/imports/{job_id}/cancel": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CurrencyJobID"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "cancelImport",
+        "summary": "Cancel a draft import",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ImportJob"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/currency-jobs": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "createCurrencyJob",
+        "summary": "Prepare a whole-history main-currency change",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "target_currency"
+                ],
+                "properties": {
+                  "target_currency": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/CurrencyJob"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/currency-jobs/status": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "getCurrencyJobByKey",
+        "summary": "Recover a currency preview by idempotency key",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CurrencyJob"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/currency-jobs/{job_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CurrencyJobID"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "getCurrencyJob",
+        "summary": "Get a currency preview or verify an operation outcome",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CurrencyJob"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/currency-jobs/{job_id}/refresh": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CurrencyJobID"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "refreshCurrencyJob",
+        "summary": "Refresh stale history and retry missing rates",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CurrencyJob"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/currency-jobs/{job_id}/records/{record_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CurrencyJobID"
+        },
+        {
+          "$ref": "#/components/parameters/RecordID"
+        }
+      ],
+      "patch": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "resolveCurrencyJobRow",
+        "summary": "Enter a missing rate or approve an affected manual conversion",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "manual_rate": {
+                    "$ref": "#/components/schemas/Rate"
+                  },
+                  "approved": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CurrencyJob"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/currency-jobs/{job_id}/apply": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CurrencyJobID"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "applyCurrencyJob",
+        "summary": "Atomically apply an approved whole-history currency change",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CurrencyJob"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/currency-jobs/{job_id}/cancel": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CurrencyJobID"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "cancelCurrencyJob",
+        "summary": "Cancel a currency preview without changing history",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CurrencyJob"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/rates/quote": {
+      "get": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "getExchangeQuote",
+        "summary": "Resolve a historical exchange quote",
+        "parameters": [
+          {
+            "name": "currency",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified quote and token for a record save.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeQuote"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/records": {
       "get": {
         "tags": [
@@ -347,10 +1144,60 @@
         ],
         "operationId": "listRecords",
         "summary": "List records",
-        "description": "record_type is required; responses omit redundant record_type.",
+        "description": "Mixed journal; cursor is bound to filters, sort and journal revisions. Amount filters compare stored converted totals in the active main currency.",
         "parameters": [
           {
-            "$ref": "#/components/parameters/RecordType"
+            "name": "record_type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "income",
+                "expense"
+              ],
+              "default": "all"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "occurred_on",
+                "created_at",
+                "updated_at"
+              ],
+              "default": "occurred_on"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "default": "desc"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subtree",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "$ref": "#/components/parameters/DateFrom"
@@ -398,6 +1245,11 @@
         ],
         "operationId": "createRecord",
         "summary": "Create a record",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "description": "Type is inferred from the selected immutable category.",
         "requestBody": {
           "$ref": "#/components/requestBodies/CreateRecord"
@@ -439,6 +1291,14 @@
         ],
         "operationId": "updateRecord",
         "summary": "Update a record",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "description": "Record type is not independently mutable.",
         "requestBody": {
           "$ref": "#/components/requestBodies/UpdateRecord"
@@ -458,9 +1318,159 @@
         ],
         "operationId": "deleteRecord",
         "summary": "Delete a record",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "responses": {
           "204": {
             "description": "Record deleted."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/records/{record_id}/move": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/RecordID"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Records"
+        ],
+        "operationId": "moveRecord",
+        "summary": "Move a record within or between occurrence days",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordMove"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Moved record and ordering revision.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordMoveResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/analytics/overview": {
+      "get": {
+        "tags": [
+          "Analytics"
+        ],
+        "operationId": "getOverview",
+        "summary": "Get totals, categories and time buckets for a shared period",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "month",
+                "year",
+                "custom",
+                "all"
+              ],
+              "default": "month"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            }
+          },
+          {
+            "$ref": "#/components/parameters/DateFrom"
+          },
+          {
+            "$ref": "#/components/parameters/DateTo"
+          },
+          {
+            "$ref": "#/components/parameters/Interval"
+          },
+          {
+            "$ref": "#/components/parameters/CategoryLevel"
+          },
+          {
+            "$ref": "#/components/parameters/CategoryFilter"
+          },
+          {
+            "name": "subtree",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter original currency."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Shared-period report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewReport"
+                }
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -546,6 +1556,35 @@
       }
     },
     "parameters": {
+      "CurrencyJobID": {
+        "name": "job_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "IfMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Opaque resource ETag."
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Reuse only for an identical request."
+      },
       "RecordType": {
         "name": "record_type",
         "in": "query",
@@ -661,7 +1700,7 @@
         "in": "query",
         "required": false,
         "schema": {
-          "$ref": "#/components/schemas/MoneyAmount"
+          "$ref": "#/components/schemas/DecimalAmount"
         }
       },
       "AmountMax": {
@@ -669,7 +1708,7 @@
         "in": "query",
         "required": false,
         "schema": {
-          "$ref": "#/components/schemas/MoneyAmount"
+          "$ref": "#/components/schemas/DecimalAmount"
         }
       },
       "CategoryFilter": {
@@ -827,7 +1866,8 @@
             "schema": {
               "type": "string"
             },
-            "description": "HTTP-only SameSite=Lax refresh token cookie; Secure in production."
+            "description": "HTTP-only refresh token cookie; SameSite=Lax by default",
+            "or SameSite=None with Secure when configured for cross-site production.": null
           }
         },
         "content": {
@@ -840,6 +1880,14 @@
       },
       "Account": {
         "description": "Current account.",
+        "headers": {
+          "ETag": {
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque account revision."
+          }
+        },
         "content": {
           "application/json": {
             "schema": {
@@ -848,8 +1896,49 @@
           }
         }
       },
+      "ImportJob": {
+        "description": "Import draft or result.",
+        "headers": {
+          "ETag": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ImportJob"
+            }
+          }
+        }
+      },
+      "CurrencyJob": {
+        "description": "Currency change preview and status.",
+        "headers": {
+          "ETag": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CurrencyJob"
+            }
+          }
+        }
+      },
       "Category": {
         "description": "Category.",
+        "headers": {
+          "ETag": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
         "content": {
           "application/json": {
             "schema": {
@@ -859,14 +1948,11 @@
         }
       },
       "CategoryTree": {
-        "description": "Category tree.",
+        "description": "Category tree and ordering revision.",
         "content": {
           "application/json": {
             "schema": {
-              "type": "array",
-              "items": {
-                "$ref": "#/components/schemas/Category"
-              }
+              "$ref": "#/components/schemas/CategoryTree"
             }
           }
         }
@@ -883,6 +1969,13 @@
       },
       "Record": {
         "description": "Record.",
+        "headers": {
+          "ETag": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
         "content": {
           "application/json": {
             "schema": {
@@ -953,11 +2046,9 @@
         "description": "Must contain a letter and digit."
       },
       "MoneyAmount": {
-        "type": "number",
-        "format": "decimal",
-        "minimum": 0,
-        "maximum": 999999999999.99,
-        "description": "Decimal API amount; storage is amount_minor BIGINT."
+        "type": "string",
+        "pattern": "^[0-9]+(\\.[0-9]+)?$",
+        "description": "Exact reporting-currency total."
       },
       "PositiveMoneyAmount": {
         "type": "number",
@@ -1038,6 +2129,7 @@
         "required": [
           "id",
           "email",
+          "preferences",
           "created_at",
           "updated_at"
         ],
@@ -1049,6 +2141,9 @@
             "type": "string",
             "format": "email"
           },
+          "preferences": {
+            "$ref": "#/components/schemas/Preferences"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -1056,6 +2151,147 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "Preferences": {
+        "type": "object",
+        "required": [
+          "theme",
+          "language",
+          "date_format",
+          "timezone",
+          "main_currency",
+          "record_sort",
+          "record_sort_direction",
+          "category_sort",
+          "category_sort_direction"
+        ],
+        "properties": {
+          "theme": {
+            "type": "string",
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ]
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "ru"
+            ]
+          },
+          "date_format": {
+            "type": "string",
+            "enum": [
+              "DD.MM.YYYY",
+              "MM/DD/YYYY",
+              "YYYY-MM-DD"
+            ]
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "main_currency": {
+            "type": "string",
+            "description": "Current reporting currency; changed through the currency workflow."
+          },
+          "record_sort": {
+            "type": "string",
+            "enum": [
+              "occurred_on",
+              "created_at",
+              "updated_at"
+            ]
+          },
+          "record_sort_direction": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "category_sort": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "name",
+              "created_at",
+              "updated_at"
+            ]
+          },
+          "category_sort_direction": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "PreferencesPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "theme": {
+            "type": "string",
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ]
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "ru"
+            ]
+          },
+          "date_format": {
+            "type": "string",
+            "enum": [
+              "DD.MM.YYYY",
+              "MM/DD/YYYY",
+              "YYYY-MM-DD"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "description": "IANA timezone."
+          },
+          "record_sort": {
+            "type": "string",
+            "enum": [
+              "occurred_on",
+              "created_at",
+              "updated_at"
+            ]
+          },
+          "record_sort_direction": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "category_sort": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "name",
+              "created_at",
+              "updated_at"
+            ]
+          },
+          "category_sort_direction": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
           }
         }
       },
@@ -1073,6 +2309,10 @@
           },
           "password": {
             "$ref": "#/components/schemas/Password"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "IANA timezone from the device; defaults to UTC."
           }
         }
       },
@@ -1109,6 +2349,9 @@
           },
           "new_password": {
             "$ref": "#/components/schemas/Password"
+          },
+          "preferences": {
+            "$ref": "#/components/schemas/PreferencesPatch"
           }
         }
       },
@@ -1118,7 +2361,11 @@
           "id",
           "parent_id",
           "name",
-          "children"
+          "children",
+          "record_type",
+          "created_at",
+          "updated_at",
+          "etag"
         ],
         "properties": {
           "id": {
@@ -1144,6 +2391,97 @@
             "items": {
               "$ref": "#/components/schemas/Category"
             }
+          },
+          "record_type": {
+            "$ref": "#/components/schemas/RecordType"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "etag": {
+            "type": "string",
+            "description": "Opaque content revision for conditional writes."
+          }
+        }
+      },
+      "CategoryTree": {
+        "type": "object",
+        "required": [
+          "items",
+          "order_revision"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            }
+          },
+          "order_revision": {
+            "type": "string"
+          }
+        }
+      },
+      "CategoryMove": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "parent_id",
+          "order_revision"
+        ],
+        "properties": {
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "after_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order_revision": {
+            "type": "string"
+          }
+        }
+      },
+      "CategoryMoveResult": {
+        "type": "object",
+        "required": [
+          "category",
+          "order_revision"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/Category"
+          },
+          "order_revision": {
+            "type": "string"
           }
         }
       },
@@ -1208,16 +2546,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
-          },
-          "parent_id": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ID"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         }
       },
@@ -1236,36 +2564,327 @@
           }
         }
       },
-      "Record": {
+      "DecimalAmount": {
+        "type": "string",
+        "pattern": "^[0-9]+(\\.[0-9]+)?$",
+        "description": "Exact decimal in the currency's minor-unit precision."
+      },
+      "Rate": {
+        "type": "string",
+        "pattern": "^[0-9]+(\\.[0-9]{1,18})?$",
+        "description": "Exact positive decimal rate."
+      },
+      "ImportError": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          },
+          "sheets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ImportConfig": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "columns",
+          "currencies",
+          "categories",
+          "decisions",
+          "manual_rates"
+        ],
+        "properties": {
+          "columns": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Canonical field to source column name."
+          },
+          "currencies": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Explicit source currency to ISO currency mapping."
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "record_type",
+                "source_path",
+                "target_id",
+                "create_path"
+              ],
+              "properties": {
+                "record_type": {
+                  "$ref": "#/components/schemas/RecordType"
+                },
+                "source_path": {
+                  "type": "string"
+                },
+                "target_id": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ID"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "create_path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "decisions": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "skip",
+                "add"
+              ]
+            },
+            "description": "Row number to duplicate decision."
+          },
+          "manual_rates": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Rate"
+            },
+            "description": "Row number to manual rate."
+          }
+        }
+      },
+      "ImportJob": {
         "type": "object",
         "required": [
           "id",
-          "category",
-          "occurred_on",
-          "amount",
+          "status",
+          "etag",
+          "stale",
+          "source_format",
+          "table",
+          "configuration",
+          "rows",
+          "valid_count",
+          "invalid_count",
+          "candidate_count",
+          "known_count",
+          "result",
           "created_at",
           "updated_at"
         ],
         "properties": {
           "id": {
-            "$ref": "#/components/schemas/ID"
-          },
-          "category": {
-            "$ref": "#/components/schemas/CategorySummary"
-          },
-          "occurred_on": {
             "type": "string",
-            "format": "date"
+            "format": "uuid"
           },
-          "amount": {
-            "$ref": "#/components/schemas/MoneyAmount"
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "committed",
+              "cancelled"
+            ]
           },
-          "description": {
-            "type": [
-              "string",
-              "null"
+          "etag": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "source_format": {
+            "type": "string",
+            "enum": [
+              "csv",
+              "tsv",
+              "xlsx"
+            ]
+          },
+          "table": {
+            "type": "object",
+            "required": [
+              "columns",
+              "rows"
             ],
-            "maxLength": 128
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sheets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "number",
+                    "values"
+                  ],
+                  "properties": {
+                    "number": {
+                      "type": "integer"
+                    },
+                    "values": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "configuration": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImportConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "number",
+                "status"
+              ],
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "valid",
+                    "invalid",
+                    "candidate",
+                    "known"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "record_type": {
+                  "$ref": "#/components/schemas/RecordType"
+                },
+                "category_path": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "string"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "occurred_on": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "conversion": {
+                  "$ref": "#/components/schemas/ConversionSnapshot"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "source_account": {
+                  "type": "string"
+                },
+                "source_id": {
+                  "type": "string"
+                },
+                "target_category_id": {
+                  "$ref": "#/components/schemas/ID"
+                },
+                "create_path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "valid_count": {
+            "type": "integer"
+          },
+          "invalid_count": {
+            "type": "integer"
+          },
+          "candidate_count": {
+            "type": "integer"
+          },
+          "known_count": {
+            "type": "integer"
+          },
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "added",
+                  "skipped",
+                  "rejected"
+                ],
+                "properties": {
+                  "added": {
+                    "type": "integer"
+                  },
+                  "skipped": {
+                    "type": "integer"
+                  },
+                  "rejected": {
+                    "type": "integer"
+                  }
+                }
+              }
+            ]
           },
           "created_at": {
             "type": "string",
@@ -1277,13 +2896,307 @@
           }
         }
       },
+      "CurrencyJob": {
+        "type": "object",
+        "required": [
+          "id",
+          "target_currency",
+          "status",
+          "etag",
+          "stale",
+          "rows",
+          "missing_count",
+          "approval_count",
+          "income",
+          "expense",
+          "net",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "preparing",
+              "applied",
+              "cancelled"
+            ]
+          },
+          "etag": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "missing_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "approval_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "income": {
+            "$ref": "#/components/schemas/MoneyAmount"
+          },
+          "expense": {
+            "$ref": "#/components/schemas/MoneyAmount"
+          },
+          "net": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "record_id",
+                "record",
+                "proposal",
+                "manual_approval_required",
+                "approved"
+              ],
+              "properties": {
+                "record_id": {
+                  "$ref": "#/components/schemas/ID"
+                },
+                "record": {
+                  "$ref": "#/components/schemas/Record"
+                },
+                "proposal": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConversionSnapshot"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "manual_approval_required": {
+                  "type": "boolean"
+                },
+                "approved": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ExchangeQuote": {
+        "type": "object",
+        "required": [
+          "base",
+          "target",
+          "observation",
+          "token"
+        ],
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "observation": {
+            "type": "object",
+            "required": [
+              "rate",
+              "requested_date",
+              "effective_date",
+              "source"
+            ],
+            "properties": {
+              "rate": {
+                "$ref": "#/components/schemas/Rate"
+              },
+              "requested_date": {
+                "type": "string",
+                "format": "date"
+              },
+              "effective_date": {
+                "type": "string",
+                "format": "date"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "identity",
+                  "frankfurter"
+                ]
+              },
+              "provenance": {
+                "oneOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "ConversionSnapshot": {
+        "type": "object",
+        "required": [
+          "source_currency",
+          "source_amount",
+          "source_precision",
+          "target_currency",
+          "rate",
+          "requested_date",
+          "effective_date",
+          "source",
+          "converted_amount"
+        ],
+        "properties": {
+          "source_currency": {
+            "type": "string"
+          },
+          "source_amount": {
+            "$ref": "#/components/schemas/DecimalAmount"
+          },
+          "source_precision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "target_currency": {
+            "type": "string"
+          },
+          "rate": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "requested_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "identity",
+              "frankfurter",
+              "manual",
+              "imported"
+            ]
+          },
+          "converted_amount": {
+            "$ref": "#/components/schemas/DecimalAmount"
+          },
+          "provenance": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ]
+          }
+        }
+      },
+      "Record": {
+        "type": "object",
+        "required": [
+          "id",
+          "category",
+          "record_type",
+          "occurred_on",
+          "amount",
+          "currency",
+          "description",
+          "conversion",
+          "created_at",
+          "updated_at",
+          "etag"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "category": {
+            "$ref": "#/components/schemas/CategorySummary"
+          },
+          "record_type": {
+            "$ref": "#/components/schemas/RecordType"
+          },
+          "occurred_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/DecimalAmount"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          },
+          "conversion": {
+            "$ref": "#/components/schemas/ConversionSnapshot"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "etag": {
+            "type": "string"
+          }
+        }
+      },
       "CreateRecordRequest": {
         "type": "object",
         "additionalProperties": false,
         "required": [
           "category_id",
           "occurred_on",
-          "amount"
+          "amount",
+          "currency"
         ],
         "properties": {
           "category_id": {
@@ -1294,11 +3207,23 @@
             "format": "date"
           },
           "amount": {
-            "$ref": "#/components/schemas/PositiveMoneyAmount"
+            "$ref": "#/components/schemas/DecimalAmount"
+          },
+          "currency": {
+            "type": "string"
           },
           "description": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "maxLength": 128
+          },
+          "manual_rate": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "quote_token": {
+            "type": "string"
           }
         }
       },
@@ -1315,7 +3240,10 @@
             "format": "date"
           },
           "amount": {
-            "$ref": "#/components/schemas/PositiveMoneyAmount"
+            "$ref": "#/components/schemas/DecimalAmount"
+          },
+          "currency": {
+            "type": "string"
           },
           "description": {
             "type": [
@@ -1323,6 +3251,15 @@
               "null"
             ],
             "maxLength": 128
+          },
+          "manual_rate": {
+            "$ref": "#/components/schemas/Rate"
+          },
+          "quote_token": {
+            "type": "string"
+          },
+          "currency_change_confirmed": {
+            "type": "boolean"
           }
         }
       },
@@ -1330,7 +3267,8 @@
         "type": "object",
         "required": [
           "items",
-          "next_cursor"
+          "next_cursor",
+          "order_revision"
         ],
         "properties": {
           "items": {
@@ -1343,8 +3281,170 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "order_revision": {
+            "type": "string"
+          }
+        }
+      },
+      "RecordMove": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "occurred_on",
+          "order_revision"
+        ],
+        "properties": {
+          "occurred_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "before_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "after_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order_revision": {
+            "type": "string"
+          }
+        }
+      },
+      "RecordMoveResult": {
+        "type": "object",
+        "required": [
+          "record",
+          "order_revision"
+        ],
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/Record"
+          },
+          "order_revision": {
+            "type": "string"
+          }
+        }
+      },
+      "ReportSummary": {
+        "type": "object",
+        "required": [
+          "income",
+          "expense",
+          "net"
+        ],
+        "properties": {
+          "income": {
+            "$ref": "#/components/schemas/MoneyAmount"
+          },
+          "expense": {
+            "$ref": "#/components/schemas/MoneyAmount"
+          },
+          "net": {
+            "type": "string"
+          }
+        }
+      },
+      "OverviewReport": {
+        "type": "object",
+        "required": [
+          "currency",
+          "date_from",
+          "date_to",
+          "summary",
+          "buckets",
+          "originals",
+          "income_categories",
+          "expense_categories"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "date_from": {
+            "type": [
+              "string",
+              "null"
             ],
-            "description": "Null on the final page."
+            "format": "date"
+          },
+          "date_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ReportSummary"
+          },
+          "buckets": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ReportSummary"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "properties": {
+                    "start": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "end": {
+                      "type": "string",
+                      "format": "date"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "originals": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ReportSummary"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "currency"
+                  ],
+                  "properties": {
+                    "currency": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "income_categories": {
+            "$ref": "#/components/schemas/CategoryBreakdown"
+          },
+          "expense_categories": {
+            "$ref": "#/components/schemas/CategoryBreakdown"
           }
         }
       },
@@ -1431,8 +3531,8 @@
                   "$ref": "#/components/schemas/MoneyAmount"
                 },
                 "balance": {
-                  "type": "number",
-                  "format": "decimal"
+                  "type": "string",
+                  "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
                 }
               }
             }

@@ -20,6 +20,9 @@ type Config struct {
 	DatabaseURL    string
 	JWTSecret      string
 	WebOrigin      string
+	CookieSameSite string
+	ImportMaxBytes int64
+	ImportMaxRows  int
 	TrustedProxies []string
 }
 
@@ -51,6 +54,21 @@ func Load() (Config, error) {
 	if err != nil || (parsedOrigin.Scheme != "http" && parsedOrigin.Scheme != "https") || parsedOrigin.Host == "" || parsedOrigin.Path != "" || parsedOrigin.User != nil || parsedOrigin.RawQuery != "" || parsedOrigin.Fragment != "" {
 		return Config{}, fmt.Errorf("WEB_ORIGIN must be an HTTP origin without a path")
 	}
+	cookieSameSite := envOrDefault("COOKIE_SAME_SITE", "lax")
+	if cookieSameSite != "lax" && cookieSameSite != "none" {
+		return Config{}, fmt.Errorf("COOKIE_SAME_SITE must be lax or none")
+	}
+	if cookieSameSite == "none" && environment != "production" {
+		return Config{}, fmt.Errorf("COOKIE_SAME_SITE=none requires production and secure cookies")
+	}
+	importBytes, e := strconv.ParseInt(envOrDefault("IMPORT_MAX_BYTES", "10485760"), 10, 64)
+	if e != nil || importBytes < 1 || importBytes > 104857600 {
+		return Config{}, fmt.Errorf("IMPORT_MAX_BYTES must be between 1 and 104857600")
+	}
+	importRows, e := strconv.Atoi(envOrDefault("IMPORT_MAX_ROWS", "10000"))
+	if e != nil || importRows < 1 || importRows > 100000 {
+		return Config{}, fmt.Errorf("IMPORT_MAX_ROWS must be between 1 and 100000")
+	}
 	trustedProxies, err := parseTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
 	if err != nil {
 		return Config{}, err
@@ -63,6 +81,9 @@ func Load() (Config, error) {
 		DatabaseURL:    databaseURL,
 		JWTSecret:      secret,
 		WebOrigin:      webOrigin,
+		CookieSameSite: cookieSameSite,
+		ImportMaxBytes: importBytes,
+		ImportMaxRows:  importRows,
 		TrustedProxies: trustedProxies,
 	}, nil
 }

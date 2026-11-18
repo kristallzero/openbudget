@@ -1,6 +1,7 @@
 package models
 
 type RegisterRequest struct {
+	Timezone string `json:"timezone"`
 	Email    string `json:"email" binding:"required,email"`
 	Password string `json:"password" binding:"required"`
 }
@@ -8,10 +9,21 @@ type LoginRequest struct {
 	Email    string `json:"email" binding:"required,email"`
 	Password string `json:"password" binding:"required"`
 }
+type PreferencesPatch struct {
+	Theme                 *string `json:"theme"`
+	Language              *string `json:"language"`
+	DateFormat            *string `json:"date_format"`
+	Timezone              *string `json:"timezone"`
+	RecordSort            *string `json:"record_sort"`
+	RecordSortDirection   *string `json:"record_sort_direction"`
+	CategorySort          *string `json:"category_sort"`
+	CategorySortDirection *string `json:"category_sort_direction"`
+}
 type UpdateAccountRequest struct {
-	Email           *string `json:"email"`
-	CurrentPassword *string `json:"current_password"`
-	NewPassword     *string `json:"new_password"`
+	Preferences     *PreferencesPatch `json:"preferences"`
+	Email           *string           `json:"email"`
+	CurrentPassword *string           `json:"current_password"`
+	NewPassword     *string           `json:"new_password"`
 }
 type CategoryRequest struct {
 	Name       string     `json:"name" binding:"required,max=128"`
@@ -70,4 +82,29 @@ type SeriesItem struct {
 type Series struct {
 	Interval string       `json:"interval"`
 	Items    []SeriesItem `json:"items"`
+}
+
+type CategoryList struct {
+	Items         []*Category `json:"items"`
+	OrderRevision string      `json:"order_revision"`
+}
+type CategoryMove struct {
+	ParentID      *int64 `json:"parent_id"`
+	BeforeID      *int64 `json:"before_id"`
+	AfterID       *int64 `json:"after_id"`
+	OrderRevision string `json:"order_revision"`
+}
+type CategoryAction struct {
+	Operation string
+	ID        int64
+	Create    CategoryRequest
+	Patch     CategoryPatch
+	Move      CategoryMove
+	Expected  CategoryDeletionPreview
+	ETag      string
+}
+type CategoryOutcome struct {
+	Category      *Category `json:"category,omitempty"`
+	OrderRevision string    `json:"order_revision,omitempty"`
+	Deleted       bool      `json:"deleted,omitempty"`
 }

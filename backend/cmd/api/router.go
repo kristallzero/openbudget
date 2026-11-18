@@ -23,7 +23,7 @@ func newRouter(cfg config.Config, healthHandler *handlers.HealthHandler, apiHand
 		return nil, err
 	}
 	binding.EnableDecoderDisallowUnknownFields = true
-	router.Use(gin.LoggerWithWriter(os.Stdout), gin.Recovery(), requestBodyLimit(1<<20), cors(cfg.WebOrigin))
+	router.Use(gin.LoggerWithWriter(os.Stdout), gin.Recovery(), requestBodyLimitWithImports(1<<20, cfg.ImportMaxBytes), cors(cfg.WebOrigin), authOrigin(cfg.WebOrigin))
 	router.GET("/health/live", healthHandler.Live)
 	router.GET("/health/ready", healthHandler.Ready)
 	apiHandler.Register(router.Group("/api/v1"))
@@ -41,13 +41,39 @@ func cors(origin string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Access-Control-Allow-Origin", origin)
 		c.Header("Access-Control-Allow-Credentials", "true")
-		c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, If-None-Match, Idempotency-Key")
+		c.Header("Access-Control-Expose-Headers", "ETag, Content-Disposition")
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 		if c.Request.Method == http.MethodOptions {
 			c.Status(http.StatusNoContent)
 			c.Abort()
 			return
 		}
+		c.Next()
+	}
+}
+
+func authOrigin(allowed string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		path := c.Request.URL.Path
+		if c.Request.Method == http.MethodPost && (path == "/api/v1/auth/refresh" || path == "/api/v1/auth/logout") {
+			origin := c.GetHeader("Origin")
+			if origin != "" && origin != allowed {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{"code": "FORBIDDEN", "message": "Origin is not allowed."}})
+				return
+			}
+		}
+		c.Next()
+	}
+}
+
+func requestBodyLimitWithImports(defaultBytes, importBytes int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		limit := defaultBytes
+		if c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/v1/imports" {
+			limit = importBytes
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 		c.Next()
 	}
 }

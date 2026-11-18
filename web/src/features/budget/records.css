@@ -1,0 +1,468 @@
+.ob-record-screen {
+  --ob-journal-low: #ebf1f8;
+  --ob-journal-income: #dbf4e6;
+  --ob-journal-high: #e1eaf6;
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+  color: var(--ob-on-surface);
+}
+
+:root[data-theme="dark"] .ob-record-screen {
+  --ob-journal-low: #17253b;
+  --ob-journal-income: #153d32;
+  --ob-journal-high: #23344d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ob-record-screen {
+    --ob-journal-low: #17253b;
+    --ob-journal-income: #153d32;
+    --ob-journal-high: #23344d;
+  }
+}
+
+.ob-record-heading-wrap h1:focus { outline: none; }
+.ob-record-heading-wrap .ob-journal-add { align-self: center; }
+.ob-record-back-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  mask: url("../../assets/icons/ArrowBackRounded.svg") center no-repeat;
+  background: currentColor;
+}
+
+.ob-record-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+
+.ob-record-chips, .ob-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.ob-record-toolbar, .ob-record-transfer { gap: 8px; }
+.ob-record-actions { gap: 12px; }
+.ob-record-actions > .ob-button { align-self: auto; }
+.ob-record-transfer { padding-left: 6px; }
+
+.ob-record-screen .ob-record-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 15px;
+  border: 1px solid var(--ob-outline);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ob-muted);
+  text-decoration: none;
+  font: 500 14px/20px Roboto, sans-serif;
+  letter-spacing: .1px;
+}
+
+.ob-record-chip:focus-visible { outline: 2px solid var(--ob-primary); outline-offset: 2px; }
+.ob-record-chip:hover:not(:disabled) { background: color-mix(in srgb, var(--ob-primary) 8%, transparent); }
+
+.ob-record-screen .ob-record-chip-selected {
+  padding-inline-start: 7px;
+  border-color: transparent;
+  background: var(--ob-primary-container);
+  color: var(--ob-on-primary-container);
+}
+
+.ob-record-screen .ob-record-chip-selected:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ob-on-primary-container) 8%, var(--ob-primary-container));
+}
+.ob-record-screen .ob-record-chip:disabled { opacity: .55; }
+
+.ob-record-chip-check {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  mask: url("../../assets/icons/SelectedCheck.svg") center / contain no-repeat;
+  background: currentColor;
+}
+
+.ob-record-screen .ob-record-secondary, .ob-record-dialog .ob-record-secondary {
+  background: var(--ob-primary-container);
+  color: var(--ob-on-primary-container);
+}
+
+.ob-record-screen .ob-record-secondary:hover:not(:disabled),
+.ob-record-dialog .ob-record-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ob-on-primary-container) 8%, var(--ob-primary-container));
+}
+
+.ob-record-search .ob-field-outline label { background: var(--ob-surface); }
+.ob-record-screen .ob-field-outline label { letter-spacing: .4px; }
+
+.ob-journal-grid {
+  display: grid;
+  min-width: 0;
+  gap: 24px;
+}
+
+.ob-journal-grid .react-aria-GridListItem:focus-visible {
+  outline: 2px solid var(--ob-primary);
+  outline-offset: 3px;
+  border-radius: 16px;
+}
+
+.ob-journal-grid [role="row"][data-dragging] { opacity: .55; }
+
+.ob-journal-date {
+  margin: 0 0 24px;
+  font: 500 14px/20px Roboto, sans-serif;
+  color: var(--ob-muted);
+}
+.ob-journal-weekday { display: none; }
+
+.ob-journal-row {
+  display: flex;
+  align-items: stretch;
+  min-height: 76px;
+  min-width: 0;
+  padding-inline-start: 10px;
+  border-radius: 16px;
+  background: var(--ob-container);
+}
+
+.ob-journal-row > .ob-journal-drag {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ob-muted);
+  cursor: grab;
+}
+
+.ob-journal-drag > span {
+  width: 16px;
+  height: 8px;
+  border-block: 2px solid currentColor;
+}
+
+.ob-journal-row-action {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) minmax(auto, 200px);
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  padding: 8px 16px 8px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ob-journal-row-action[data-hovered] { background: color-mix(in srgb, var(--ob-primary) 5%, transparent); }
+.ob-journal-row-action[data-focus-visible], .ob-journal-drag[data-focus-visible] { outline: 2px solid var(--ob-primary); outline-offset: -2px; }
+
+.ob-journal-type {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--ob-journal-low);
+  color: var(--ob-primary);
+}
+
+.ob-journal-type.income {
+  background: var(--ob-journal-income);
+  color: var(--ob-income-text);
+}
+
+.ob-journal-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  mask: var(--ob-journal-icon) center / contain no-repeat;
+  background: currentColor;
+}
+
+.ob-journal-icon-receipt { --ob-journal-icon: url("../../assets/icons/JournalReceipt.svg"); }
+.ob-journal-icon-income { --ob-journal-icon: url("../../assets/icons/JournalIncome.svg"); }
+
+.ob-journal-details, .ob-journal-amount {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ob-journal-details strong, .ob-journal-amount strong { font: 500 14px/20px Roboto, sans-serif; }
+.ob-journal-details small, .ob-journal-amount small { color: var(--ob-muted); font: 400 12px/16px Roboto, sans-serif; }
+.ob-journal-amount { text-align: right; }
+.ob-journal-amount .income { color: var(--ob-income-text); }
+.ob-record-mobile { display: none; }
+
+.ob-journal-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  box-sizing: border-box;
+  width: min(720px, 100%);
+  min-width: 0;
+}
+
+.ob-journal-panel-narrow { max-width: 640px; }
+.ob-record-compose { max-width: 700px; }
+.ob-record-compose .ob-record-fields { max-width: 100%; }
+.ob-record-compose .ob-record-fields > .ob-button { justify-self: start; }
+
+.ob-journal-panel h2 { margin: 0; font: 400 22px/28px Roboto, sans-serif; }
+.ob-journal-panel p { margin: 0; color: var(--ob-muted); }
+.ob-journal-panel > .ob-button { justify-self: start; }
+.ob-journal-panel > .ob-export-download { justify-self: stretch; }
+.ob-journal-panel .ob-record-timestamps { font: 400 12px/16px Roboto, sans-serif; }
+.ob-journal-panel .ob-journal-error, .ob-record-screen .ob-journal-error { color: var(--ob-error); }
+.ob-journal-panel .ob-record-actions .ob-button-filled { white-space: normal; }
+.ob-journal-panel .ob-button:focus-visible { outline-offset: 2px; }
+
+.ob-record-amount-fields, .ob-record-field-pair, .ob-record-time-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 12px;
+  align-items: start;
+}
+
+.ob-record-amount-fields { max-width: 568px; }
+.ob-record-field-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.ob-record-picker-trigger, .ob-record-creation-date {
+  display: block;
+  position: relative;
+  min-width: 0;
+}
+
+.ob-record-picker-trigger > span, .ob-record-creation-date > span {
+  position: absolute;
+  z-index: 1;
+  top: -8px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  padding: 0 4px;
+  overflow: hidden;
+  background: var(--ob-container);
+  color: var(--ob-muted);
+  font: 400 12px/16px Roboto, sans-serif;
+  letter-spacing: .4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ob-record-picker-trigger > .ob-button, .ob-record-creation-date .ob-record-expand {
+  box-sizing: border-box;
+  width: 100%;
+  height: 56px;
+  min-width: 0;
+  padding: 0 16px;
+  border: 1px solid var(--ob-outline);
+  border-radius: 4px;
+  background: var(--ob-container);
+  color: var(--ob-on-surface);
+  font: inherit;
+  text-align: start;
+  letter-spacing: .5px;
+}
+
+.ob-record-picker-trigger > .ob-button {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-record-picker-trigger[data-invalid] > .ob-button { border-color: var(--ob-error); }
+.ob-record-screen .ob-select-field select { appearance: none; }
+.ob-record-screen .ob-select-field:focus-within { outline: 2px solid var(--ob-primary); outline-offset: 2px; }
+.ob-record-advanced { display: grid; gap: 16px; }
+
+.ob-record-picker { max-width: 680px; }
+.ob-record-picker-options {
+  display: grid;
+  gap: 16px;
+  max-height: min(52dvh, 360px);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  overflow: auto;
+}
+.ob-record-picker-options-compact { max-height: min(42dvh, 152px); }
+.ob-record-picker-options .ob-button { text-align: start; }
+.ob-record-picker-options .ob-button:focus-visible { outline-offset: -2px; }
+.ob-record-rate { max-width: 680px; }
+.ob-record-rate .ob-record-rate-equivalent { color: var(--ob-on-surface); font: 400 22px/28px Roboto, sans-serif; }
+.ob-record-manual-rate { display: flex; flex-wrap: wrap; align-items: center; }
+
+.ob-record-screen .ob-date-input { position: relative; min-width: 0; }
+.ob-record-screen .ob-date-input input { padding-right: 48px; }
+.ob-record-screen .ob-date-input > .ob-button {
+  position: absolute;
+  right: 1px;
+  top: 4px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0;
+  font-size: 20px;
+}
+
+.ob-record-date-picker { display: grid; width: min(360px, 100%); gap: 16px; }
+.ob-record-calendar {
+  border-radius: 28px;
+  min-height: 572px;
+  background: var(--ob-journal-high);
+  color: var(--ob-on-surface);
+}
+.ob-record-calendar-summary {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  padding: 16px 12px 12px 24px;
+  border-bottom: 1px solid var(--ob-outline);
+}
+.ob-record-calendar-summary > div { display: grid; gap: 36px; min-width: 0; }
+.ob-record-calendar-summary span { color: var(--ob-muted); font: 500 14px/16px Roboto, sans-serif; }
+.ob-record-calendar-summary strong { font: 400 32px/40px Roboto, sans-serif; overflow-wrap: anywhere; }
+.ob-record-calendar-summary > .ob-button { align-self: end; color: var(--ob-muted); font-size: 24px; }
+.ob-record-calendar .react-aria-Calendar { padding: 4px 12px 12px; }
+.ob-record-calendar .react-aria-Calendar header { display: flex; align-items: center; padding-inline: 12px; min-height: 48px; }
+.ob-record-calendar .react-aria-Calendar header h2 {
+  order: -1;
+  margin: 0 auto 0 0;
+  text-transform: capitalize;
+  color: var(--ob-muted);
+  font: 500 14px/20px Roboto, sans-serif;
+}
+.ob-record-calendar .react-aria-Calendar header .ob-button { align-self: center; color: var(--ob-muted); font-size: 24px; }
+.ob-record-calendar table { width: 100%; border-spacing: 0; table-layout: fixed; text-align: center; }
+.ob-record-calendar th { height: 48px; color: var(--ob-muted); font: 400 12px/16px Roboto, sans-serif; }
+.ob-record-calendar td { height: 48px; padding: 0; }
+.ob-record-calendar .react-aria-CalendarCell {
+  display: grid;
+  place-items: center;
+  width: min(40px, 100%);
+  height: 40px;
+  margin: auto;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.ob-record-calendar .react-aria-CalendarCell[data-outside-month] { color: var(--ob-muted); }
+.ob-record-calendar .react-aria-CalendarCell[data-selected] { color: var(--ob-on-primary); background: var(--ob-primary); }
+.ob-record-calendar .react-aria-CalendarCell[data-focus-visible] { outline: 2px solid var(--ob-primary); outline-offset: 2px; }
+.ob-record-calendar .react-aria-CalendarCell[data-hovered]:not([data-selected]) { background: color-mix(in srgb, var(--ob-primary) 8%, transparent); }
+.ob-record-date-manual { padding: 24px; --ob-field-label-surface: var(--ob-journal-high); }
+
+.ob-record-notice {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--ob-primary-container);
+  color: var(--ob-on-primary-container);
+}
+
+.ob-record-notice strong { font: 500 14px/20px Roboto, sans-serif; }
+.ob-record-notice p { font: 400 12px/16px Roboto, sans-serif; color: inherit; }
+.ob-record-sort-options { display: grid; gap: 16px; justify-items: start; }
+
+.ob-journal-state { width: 100%; }
+.ob-journal-state > .ob-button { justify-self: center; }
+.ob-journal-state .ob-journal-icon { color: var(--ob-primary); margin-bottom: 24px; }
+
+.ob-record-skeleton { display: grid; gap: 16px; width: min(302px, 100%); }
+.ob-record-skeleton > span {
+  height: 56px;
+  border-radius: 16px;
+  background: var(--ob-journal-low);
+}
+
+.ob-record-error-notice {
+  width: fit-content;
+  max-width: min(302px, 100%);
+  padding: 16px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--ob-error) 22%, var(--ob-container));
+  color: var(--ob-error);
+}
+.ob-record-rate-unavailable .ob-record-error-notice {
+  display: grid;
+  gap: 8px;
+}
+.ob-record-rate-unavailable .ob-record-error-notice strong { font: 500 14px/20px Roboto, sans-serif; }
+.ob-record-rate-unavailable .ob-record-error-notice p { color: inherit; font: 400 12px/16px Roboto, sans-serif; }
+
+.ob-modal-backdrop.ob-record-backdrop { background: rgb(0 0 0 / 50%); }
+.ob-record-dialog-frame { box-sizing: border-box; width: min(560px, 100%); }
+.ob-record-dialog.ob-journal-panel {
+  width: 100%;
+  background: color-mix(in srgb, var(--ob-primary) 12%, var(--ob-container));
+}
+
+.ob-record-dialog .ob-record-actions { justify-content: end; gap: 8px; }
+.ob-record-dialog .ob-record-danger {
+  color: var(--ob-on-error, var(--ob-surface));
+  background: var(--ob-error);
+}
+.ob-record-dialog .ob-record-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ob-on-error, var(--ob-surface)) 8%, var(--ob-error));
+}
+
+@media (max-width: 600px) {
+  .ob-record-screen, .ob-record-tools { gap: 20px; }
+  .ob-record-heading-wrap .ob-mobile-back { margin-inline-end: -10px; }
+  .ob-journal .ob-record-heading-wrap > .ob-page-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .ob-journal .ob-record-heading-wrap .ob-heading-copy {
+    min-block-size: 64px;
+    align-content: center;
+  }
+  .ob-journal .ob-record-heading-wrap .ob-journal-add {
+    margin: 20px 4px 0;
+    width: calc(100% - 8px);
+  }
+  .ob-record-search { grid-row: 2; }
+  .ob-record-desktop { display: none; }
+  .ob-record-mobile { display: block; }
+  .ob-journal-grid { gap: 20px; }
+  .ob-journal-date { margin-bottom: 20px; }
+  .ob-journal-weekday { display: inline; }
+  .ob-journal-row { min-height: 104px; padding-inline-start: 8px; }
+  .ob-journal-row-action {
+    grid-template-columns: 40px minmax(0, 1fr) minmax(0, 124px);
+    gap: 8px;
+    padding: 12px;
+    padding-inline-start: 0;
+  }
+  .ob-journal-row .ob-journal-drag { width: 28px; }
+  .ob-journal-row-action .ob-journal-amount { justify-items: end; }
+  .ob-journal-amount small { max-width: 100%; }
+  .ob-record-dialog-frame { align-self: end; }
+  .ob-record-dialog .ob-record-actions { flex-direction: column; gap: 16px; }
+  .ob-record-dialog .ob-record-actions .ob-button { align-self: stretch; }
+}
+
+@media (max-width: 380px) {
+  .ob-journal-row-action { grid-template-columns: 36px minmax(0, 1fr) minmax(0, 42%); }
+  .ob-journal-type { width: 36px; height: 36px; }
+}
