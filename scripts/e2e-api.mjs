@@ -68,16 +68,42 @@ const firstCookie = registration.response.headers.get("set-cookie")?.split(";", 
 assert.ok(firstToken);
 assert.ok(firstCookie);
 
+const secondLogin = await request("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
+const loginCookie = secondLogin.response.headers.get("set-cookie")?.split(";", 1)[0];
+assert.ok(loginCookie);
+assert.notEqual(loginCookie, firstCookie);
+const restoredSession = await request("/api/v1/auth/refresh", { method: "POST", cookie: loginCookie });
+const secondClientToken = restoredSession.body.access_token;
+const rotatedLoginCookie = restoredSession.response.headers.get("set-cookie")?.split(";", 1)[0];
+assert.ok(rotatedLoginCookie);
+assert.notEqual(rotatedLoginCookie, loginCookie);
+await request("/api/v1/auth/refresh", { method: "POST", cookie: loginCookie, expected: 401 });
+
 const account = await request("/api/v1/account", { token: firstToken });
 assert.equal(account.body.email, email);
 assert.equal(account.body.preferences.theme, "system");
 assert.equal(account.body.preferences.main_currency, "USD");
 const accountTag = account.response.headers.get("etag");
 assert.ok(accountTag);
+const secondAccount = await request("/api/v1/account", { token: secondClientToken });
+assert.equal(secondAccount.body.id, account.body.id);
+assert.equal(secondAccount.response.headers.get("etag"), accountTag);
 const accountPatch = { method: "PATCH", token: firstToken, headers: { "If-Match": accountTag, "Idempotency-Key": "account-preferences-1" }, body: JSON.stringify({ preferences: { theme: "dark" } }) };
 const changedAccount = await request("/api/v1/account", accountPatch);
 assert.equal(changedAccount.body.preferences.theme, "dark");
 assert.notEqual(changedAccount.response.headers.get("etag"), accountTag);
+await request("/api/v1/account", {
+  ...accountPatch,
+  token: secondClientToken,
+  headers: { "If-Match": accountTag, "Idempotency-Key": "second-client-stale-write" },
+  body: JSON.stringify({ preferences: { theme: "light" } }),
+  expected: 412,
+});
+const currentSecondAccount = await request("/api/v1/account", { token: secondClientToken });
+assert.equal(currentSecondAccount.body.preferences.theme, "dark");
+assert.equal(currentSecondAccount.response.headers.get("etag"), changedAccount.response.headers.get("etag"));
+await request("/api/v1/auth/logout", { method: "POST", cookie: rotatedLoginCookie, expected: 204 });
+await request("/api/v1/auth/refresh", { method: "POST", cookie: rotatedLoginCookie, expected: 401 });
 const replayedAccount = await request("/api/v1/account", accountPatch);
 assert.deepEqual(replayedAccount.body, changedAccount.body);
 assert.equal(replayedAccount.response.headers.get("etag"), changedAccount.response.headers.get("etag"));

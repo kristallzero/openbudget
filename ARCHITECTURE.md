@@ -23,7 +23,7 @@ Dependencies are wired manually in `cmd/api/main.go`. Configuration comes from e
 
 ## Data and concurrency
 
-Persistent identifiers are sequential `BIGINT` values. Authoritative amounts are `NUMERIC(38,0)` minor units, exposed as decimal strings. Currency precision determines their scale. Rates allow 18 fractional digits; integer/rational arithmetic converts each operation with round-half-even before reports aggregate stored equivalents. Conversion snapshots retain the source amount and precision, currency pair, applied rate, requested/actual dates and provenance. They are never revalued by an ordinary refresh.
+Persistent identifiers are sequential `BIGINT` values. The database limits account, category and record IDs to 1–9,007,199,254,740,991 so JSON clients can represent them exactly. Authoritative amounts are `NUMERIC(38,0)` minor units, exposed as decimal strings. Currency precision determines their scale. Rates allow 18 fractional digits; integer/rational arithmetic converts each operation with round-half-even before reports aggregate stored equivalents. Conversion snapshots retain the source amount and precision, currency pair, applied rate, requested/actual dates and provenance. They are never revalued by an ordinary refresh.
 
 Records use an `occurred_on` `DATE`, distinct from creation and modification timestamps. The journal can mix income and expense or filter either type. Creation infers type from the selected immutable category; responses explicitly identify it. Default ordering is occurrence day descending and persisted manual position within each day. Keyset cursors bind filters, sort and account revisions; stale traversals are rejected. Amount bounds compare stored equivalents in the active main currency.
 
@@ -32,6 +32,8 @@ Category names are case-insensitively unique per user and record type, nesting i
 Product mutations use idempotency keys; existing-resource changes require ETag/If-Match. Content versions, manual-order revisions, history revisions and reporting revisions serve separate purposes. No-op saves and pure reorders retain modification timestamps. Whole-history main-currency changes use a durable preview with per-record decisions and atomic application; ordinary profile edits cannot change the reporting currency.
 
 Authentication uses Argon2id, passwords of 8–128 characters containing a Latin letter and a digit, 15-minute in-memory access tokens, and rotated 30-day refresh tokens. JWT validation requires the expected algorithm, issuer, audience, and expiry. Refresh-token hashes and current sessions live in PostgreSQL; browsers receive refresh tokens in HTTP-only SameSite=Lax cookies (marked `Secure` in production). Explicit cross-site mode uses SameSite=None only with secure production cookies. Refresh and logout validate Origin. Account deletion, recovery, and device management are later features.
+
+Native HTTP clients can use the same authentication endpoints over HTTPS with a persistent cookie store scoped to the selected server. Serialize refresh requests within each session, persist the rotated cookie, and clear it on logout. A packaged Electron client can use its main-process HTTP session. Requests from a renderer with an Origin header follow the browser origin policy.
 
 ## Web
 

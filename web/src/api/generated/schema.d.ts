@@ -66,7 +66,7 @@ export interface paths {
         put?: never;
         /**
          * Log in
-         * @description Sets an HTTP-only SameSite=Lax refresh-token cookie; it is Secure in production.
+         * @description Issues an access token and sets the refresh-token cookie. Native HTTP clients use a persistent cookie store scoped to the configured HTTPS server.
          */
         post: operations["login"];
         delete?: never;
@@ -86,7 +86,7 @@ export interface paths {
         put?: never;
         /**
          * Rotate a refresh token
-         * @description Invalidates the old refresh token and issues a new access token.
+         * @description Rotates the refresh-token cookie and issues a new access token. Persist the replacement cookie for the next session restoration.
          */
         post: operations["refresh"];
         delete?: never;
@@ -603,7 +603,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** Format: int64 */
+        /**
+         * Format: int64
+         * @description Resource identifier in the exact integer range shared by JavaScript and native clients.
+         */
         ID: number;
         /** @enum {string} */
         RecordType: "income" | "expense";

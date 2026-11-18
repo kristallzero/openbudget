@@ -101,6 +101,34 @@ Earlier functional checks also exercised the development server.
 
 Physical touch devices and a native screen-reader session were not exercised;
 keyboard interaction, accessible names and live announcements were checked.
-Docker was unavailable, so container startup and the Nginx import-size/version
-manifest locations were not runtime-tested. The production build passed with
-a non-fatal bundle-size warning. No deployment was performed.
+The production build passed with a non-fatal bundle-size warning.
+
+## Docker and client compatibility follow-up
+
+Verification date: 2026-11-18. The Docker Compose build and startup passed
+against a separate PostgreSQL 18 instance. Nginx served a JSON build manifest
+with `Cache-Control: no-store`. An import of exactly 10 MiB returned 201
+through Nginx. A payload one byte larger returned the API's 413 JSON response.
+
+The consolidated initial migration applied, rolled back and reapplied using
+the Compose migration service. Applying the ID constraints to an existing
+version-1 database preserved the rows and the clean migration state. The
+repository test verifies that the maximum public
+resource ID survives an idempotent replay and that an out-of-range ID
+violates the database constraint. The full Go suite passed against two
+isolated databases with 76.1% aggregate statement coverage. Web TypeScript,
+121 tests, the production build and both generated-contract checks passed.
+
+`scripts/e2e-api.mjs` passed through Nginx with two sessions for the same
+account. The second session observed the first session's changes and received
+412 for a stale write. Replaying the original operation with the same
+idempotency key returned the original response, and logging out the second
+session left the first session usable.
+
+Android's emulator HTTP client, Electron's main-process session on macOS
+and macOS Foundation URLSession passed HTTPS sign-in, session restoration
+across process restarts, refresh rotation and logout using the existing
+cookie contract. These were transport prototypes. iOS and release packages
+still require platform acceptance. Emulated Chromium touch passed sign-in,
+journal navigation, opening a transaction draft, applying a date and opening
+Settings at 390 CSS px. Physical touch remains unverified.

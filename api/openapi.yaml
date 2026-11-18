@@ -56,7 +56,7 @@ paths:
       tags: [Authentication]
       operationId: login
       summary: Log in
-      description: Sets an HTTP-only SameSite=Lax refresh-token cookie; it is Secure in production.
+      description: Issues an access token and sets the refresh-token cookie. Native HTTP clients use a persistent cookie store scoped to the configured HTTPS server.
       requestBody: {$ref: '#/components/requestBodies/Login'}
       responses:
         '200': {$ref: '#/components/responses/Token'}
@@ -67,7 +67,7 @@ paths:
       tags: [Authentication]
       operationId: refresh
       summary: Rotate a refresh token
-      description: Invalidates the old refresh token and issues a new access token.
+      description: Rotates the refresh-token cookie and issues a new access token. Persist the replacement cookie for the next session restoration.
       responses:
         '200': {$ref: '#/components/responses/Token'}
         default: {$ref: '#/components/responses/Error'}
@@ -577,7 +577,7 @@ components:
     Error:
       {description: Request failed., content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
   schemas:
-    ID: {type: integer, format: int64, minimum: 1}
+    ID: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991, description: Resource identifier in the exact integer range shared by JavaScript and native clients.}
     RecordType: {type: string, enum: [income, expense]}
     Password:
       {type: string, minLength: 8, maxLength: 128, pattern: '^(?=.*[A-Za-z])(?=.*[0-9]).+$', description: Must contain a letter and digit.}

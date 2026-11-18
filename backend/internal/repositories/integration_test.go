@@ -425,11 +425,16 @@ func TestCategoryMutationsOrderingAndRetry(t *testing.T) {
 	}
 }
 
-func TestAccountReceiptPreservesLargeID(t *testing.T) {
+func TestAccountReceiptPreservesMaximumResourceID(t *testing.T) {
 	repository, pool := integrationRepository(t)
 	ctx := context.Background()
-	const id int64 = 9007199254740993
-	_, err := pool.Exec(ctx, `INSERT INTO users(id,email,password_hash) OVERRIDING SYSTEM VALUE VALUES($1,$2,'unused')`, id, fmt.Sprintf("large-id-%d@example.com", time.Now().UnixNano()))
+	const id int64 = 9007199254740991
+	_, err := pool.Exec(ctx, `INSERT INTO users(id,email,password_hash) OVERRIDING SYSTEM VALUE VALUES($1,'unsafe-id@example.com','unused')`, id+1)
+	var pgError *pgconn.PgError
+	if !errors.As(err, &pgError) || pgError.ConstraintName != "users_json_safe_id" {
+		t.Fatalf("expected out-of-range ID constraint, got %v", err)
+	}
+	_, err = pool.Exec(ctx, `INSERT INTO users(id,email,password_hash) OVERRIDING SYSTEM VALUE VALUES($1,$2,'unused')`, id, fmt.Sprintf("large-id-%d@example.com", time.Now().UnixNano()))
 	if err != nil {
 		t.Fatal(err)
 	}

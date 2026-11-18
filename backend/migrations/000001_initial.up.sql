@@ -1,5 +1,5 @@
 CREATE TABLE users (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id BIGINT GENERATED ALWAYS AS IDENTITY (MAXVALUE 9007199254740991) PRIMARY KEY,
     email TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     theme TEXT NOT NULL DEFAULT 'system',
@@ -17,7 +17,8 @@ CREATE TABLE users (
     history_revision BIGINT NOT NULL DEFAULT 1,
     reporting_revision BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT users_json_safe_id CHECK (id BETWEEN 1 AND 9007199254740991)
 );
 
 CREATE UNIQUE INDEX users_email_lower_uidx ON users (lower(email));
@@ -25,7 +26,7 @@ CREATE UNIQUE INDEX users_email_lower_uidx ON users (lower(email));
 CREATE TYPE record_type AS ENUM ('income', 'expense');
 
 CREATE TABLE categories (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id BIGINT GENERATED ALWAYS AS IDENTITY (MAXVALUE 9007199254740991) PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     parent_id BIGINT REFERENCES categories(id) ON DELETE RESTRICT,
     record_type record_type NOT NULL,
@@ -34,6 +35,7 @@ CREATE TABLE categories (
     version BIGINT NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT categories_json_safe_id CHECK (id BETWEEN 1 AND 9007199254740991),
     CONSTRAINT categories_id_user_type_key UNIQUE (id, user_id, record_type),
     CONSTRAINT categories_parent_owner_type_fkey
         FOREIGN KEY (parent_id, user_id, record_type)
@@ -60,7 +62,7 @@ BEFORE UPDATE OF record_type ON categories
 FOR EACH ROW EXECUTE FUNCTION prevent_category_record_type_change();
 
 CREATE TABLE records (
-    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id BIGINT GENERATED ALWAYS AS IDENTITY (MAXVALUE 9007199254740991) PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     category_id BIGINT NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
     record_type record_type NOT NULL,
@@ -72,6 +74,7 @@ CREATE TABLE records (
     description TEXT CHECK (description IS NULL OR char_length(description) <= 128),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT records_json_safe_id CHECK (id BETWEEN 1 AND 9007199254740991),
     CONSTRAINT records_category_owner_type_fkey
         FOREIGN KEY (category_id, user_id, record_type)
         REFERENCES categories (id, user_id, record_type)

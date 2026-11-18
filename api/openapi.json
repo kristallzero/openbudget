@@ -115,7 +115,7 @@
         ],
         "operationId": "login",
         "summary": "Log in",
-        "description": "Sets an HTTP-only SameSite=Lax refresh-token cookie; it is Secure in production.",
+        "description": "Issues an access token and sets the refresh-token cookie. Native HTTP clients use a persistent cookie store scoped to the configured HTTPS server.",
         "requestBody": {
           "$ref": "#/components/requestBodies/Login"
         },
@@ -141,7 +141,7 @@
         ],
         "operationId": "refresh",
         "summary": "Rotate a refresh token",
-        "description": "Invalidates the old refresh token and issues a new access token.",
+        "description": "Rotates the refresh-token cookie and issues a new access token. Persist the replacement cookie for the next session restoration.",
         "responses": {
           "200": {
             "$ref": "#/components/responses/Token"
@@ -2029,7 +2029,9 @@
       "ID": {
         "type": "integer",
         "format": "int64",
-        "minimum": 1
+        "minimum": 1,
+        "maximum": 9007199254740991,
+        "description": "Resource identifier in the exact integer range shared by JavaScript and native clients."
       },
       "RecordType": {
         "type": "string",
