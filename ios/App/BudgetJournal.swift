@@ -1,17 +1,22 @@
 import OpenBudgetCore
 import SwiftUI
 
+struct BudgetJournalFilter {
+    var kind: TransactionKind?
+    var categoryID: UUID?
+    var includesDescendants = false
+    var dates: ClosedRange<String>?
+    var search = ""
+}
+
 struct BudgetJournal: View {
     let ledger: BudgetLedger
     let copy: BudgetCopy
     let add: () -> Void
     let edit: (BudgetTransaction) -> Void
     let budget: BudgetModel
-    @Binding var kind: TransactionKind?
-    @Binding var categoryID: UUID?
-    @Binding var dates: ClosedRange<String>?
+    @Binding var selection: BudgetJournalFilter
     @Environment(\.colorScheme) private var scheme
-    @State private var search = ""
     @State private var oldestFirst = false
     @State private var files: FileAction?
     @State private var showCategories = false
@@ -21,11 +26,14 @@ struct BudgetJournal: View {
     private var palette: BudgetPalette { BudgetPalette(dark: scheme == .dark) }
 
     var body: some View {
+        let categoryIDs = selection.categoryID.map { id in
+            selection.includesDescendants ? ledger.categoryBranch(id: id) : Set([id])
+        }
         let rows = ledger.transactions.filter { record in
-            (kind == nil || record.kind == kind)
-                && (categoryID == nil || record.categoryID == categoryID)
-                && (dates?.contains(record.date) ?? true)
-                && (search.isEmpty || record.note.localizedCaseInsensitiveContains(search))
+            (selection.kind == nil || record.kind == selection.kind)
+                && (categoryIDs?.contains(record.categoryID) ?? true)
+                && (selection.dates?.contains(record.date) ?? true)
+                && (selection.search.isEmpty || record.note.localizedCaseInsensitiveContains(selection.search))
         }
         let byDay = Dictionary(grouping: rows, by: \.date)
         List {
@@ -84,7 +92,7 @@ struct BudgetJournal: View {
             }
         }
         .onChange(of: ledger.categories.map(\.id), initial: true) { _, categories in
-            if let categoryID, !categories.contains(categoryID) { self.categoryID = nil }
+            if let categoryID = selection.categoryID, !categories.contains(categoryID) { clearCategory() }
         }
         .alert(copy("Delete transaction?", "Удалить операцию?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { row in
             Button(copy("Delete", "Удалить"), role: .destructive) {
@@ -111,7 +119,7 @@ struct BudgetJournal: View {
                 filter(copy("Income", "Доходы"), .income)
             }
             BudgetOutlinedField(copy("Search descriptions", "Поиск по описаниям"), surface: palette.surface) {
-                TextField(copy("Search descriptions", "Поиск по описаниям"), text: $search, prompt: Text(""))
+                TextField(copy("Search descriptions", "Поиск по описаниям"), text: $selection.search, prompt: Text(""))
                     .accessibilityIdentifier("journal-search")
             }
             HStack {
@@ -129,16 +137,19 @@ struct BudgetJournal: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("journal-export")
             }
-            if let categoryID, let name = ledger.categories.first(where: { $0.id == categoryID })?.name {
-                Button { self.categoryID = nil } label: { Label(name, systemImage: "xmark") }
+            if let id = selection.categoryID, let name = ledger.categories.first(where: { $0.id == id })?.name {
+                let label = selection.includesDescendants ? copy("\(name) and subcategories", "\(name) и подкатегории") : name
+                Button(action: clearCategory) { Label(label, systemImage: "xmark") }
                     .buttonStyle(BudgetChipStyle(selected: true))
+                    .accessibilityIdentifier("journal-report-category")
             }
-            if let dates {
+            if let dates = selection.dates {
                 let format = ledger.preferences.dateFormat
                 let first = copy.day(dates.lowerBound, format: format)
                 let last = copy.day(dates.upperBound, format: format)
-                Button { self.dates = nil } label: { Label("\(first)–\(last)", systemImage: "xmark") }
+                Button { selection.dates = nil } label: { Label("\(first)–\(last)", systemImage: "xmark") }
                     .buttonStyle(BudgetChipStyle(selected: true))
+                    .accessibilityIdentifier("journal-report-dates")
             }
         }
     }
@@ -153,18 +164,23 @@ struct BudgetJournal: View {
         return "\(origin.absoluteString)#\(account.id)"
     }
 
-    private func filter(_ caption: String, _ selection: TransactionKind?) -> some View {
+    private func clearCategory() {
+        selection.categoryID = nil
+        selection.includesDescendants = false
+    }
+
+    private func filter(_ caption: String, _ kind: TransactionKind?) -> some View {
         Button {
-            kind = selection
-            categoryID = nil
+            selection.kind = kind
+            clearCategory()
         } label: {
-            if kind == selection {
+            if selection.kind == kind {
                 Label { Text(caption) } icon: { BudgetIcon.checked.image }
             } else {
                 Text(caption)
             }
         }
-        .buttonStyle(BudgetChipStyle(selected: kind == selection))
+        .buttonStyle(BudgetChipStyle(selected: selection.kind == kind))
     }
 }
 

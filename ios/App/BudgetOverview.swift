@@ -7,15 +7,18 @@ struct BudgetOverview: View {
         case month, year, all, custom
     }
 
+    private enum Details: Hashable { case categories, activity }
+
     let ledger: BudgetLedger
     let copy: BudgetCopy
     let add: () -> Void
-    let openJournal: (TransactionKind, UUID?, ClosedRange<String>?) -> Void
+    let openJournal: (BudgetJournalFilter) -> Void
     let edit: (BudgetTransaction) -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var period = Period.month
     @State private var from = Date.now
     @State private var through = Date.now
+    @State private var details: Details?
 
     private var palette: BudgetPalette { BudgetPalette(dark: scheme == .dark) }
 
@@ -52,6 +55,15 @@ struct BudgetOverview: View {
         }
         .background(palette.surface)
         .foregroundStyle(palette.ink)
+        .navigationDestination(item: $details) { detail in
+            switch detail {
+            case .categories:
+                BudgetCategoryDetails(ledger: ledger, copy: copy, dates: dates, openJournal: openJournal)
+            case .activity:
+                BudgetActivityDetails(ledger: ledger, copy: copy, dates: dates,
+                                      defaultInterval: period == .month ? .week : .month, openJournal: openJournal)
+            }
+        }
     }
 
     private func periodSelector(currency: String) -> some View {
@@ -65,6 +77,7 @@ struct BudgetOverview: View {
                     Label(periodTitle(period), systemImage: "chevron.down")
                 }
                 .buttonStyle(BudgetChipStyle(selected: true))
+                .accessibilityIdentifier("overview-period")
                 Text(copy("Totals in \(currency)", "Итоги в \(currency)"))
                     .foregroundStyle(palette.muted).font(.subheadline)
             }
@@ -100,8 +113,8 @@ struct BudgetOverview: View {
 
     @ViewBuilder
     private func metrics(_ report: BudgetReport, dates: ClosedRange<String>?) -> some View {
-        metric(copy("Income", "Доходы"), report.income, report.currency, palette.income) { openJournal(.income, nil, dates) }
-        metric(copy("Expenses", "Расходы"), report.expense, report.currency, palette.expense) { openJournal(.expense, nil, dates) }
+        metric(copy("Income", "Доходы"), report.income, report.currency, palette.income) { openJournal(BudgetJournalFilter(kind: .income, dates: dates)) }
+        metric(copy("Expenses", "Расходы"), report.expense, report.currency, palette.expense) { openJournal(BudgetJournalFilter(kind: .expense, dates: dates)) }
     }
 
     private func metric(_ title: String, _ total: Decimal, _ currency: String, _ color: Color, action: @escaping () -> Void) -> some View {
@@ -124,6 +137,7 @@ struct BudgetOverview: View {
         }
         return BudgetPanel {
             Text(copy("Expenses by category", "Расходы по категориям")).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            detailsButton(.categories, id: "overview-category-details")
             if categories.isEmpty {
                 Text(copy("No converted expenses in this period", "За период нет расходов с курсом"))
                     .foregroundStyle(palette.muted)
@@ -138,7 +152,7 @@ struct BudgetOverview: View {
                 .accessibilityHidden(true)
                 ForEach(categories, id: \.key) { category in
                     Button {
-                        openJournal(.expense, category.key, dates)
+                        openJournal(BudgetJournalFilter(kind: .expense, categoryID: category.key, dates: dates))
                     } label: {
                         LabeledContent(names[category.key] ?? copy("Category", "Категория"),
                             value: copy.money(category.value.expense, report.currency))
@@ -151,35 +165,17 @@ struct BudgetOverview: View {
     }
 
     private func activity(_ report: BudgetReport) -> some View {
-        let days = report.dailyTotals.sorted { $0.key < $1.key }
-        return BudgetPanel {
+        BudgetPanel {
             Text(copy("Income and expenses", "Доходы и расходы")).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            if days.isEmpty {
-                Text(copy("No activity in this period", "За период нет операций")).foregroundStyle(palette.muted)
-            } else {
-                Chart {
-                    ForEach(days, id: \.key) { day in
-                        if let date = ISODate.day(day.key) {
-                            LineMark(x: .value(copy("Date", "Дата"), date),
-                                     y: .value(copy("Amount", "Сумма"), NSDecimalNumber(decimal: day.value.income).doubleValue),
-                                     series: .value(copy("Type", "Тип"), copy("Income", "Доходы")))
-                                .foregroundStyle(palette.income)
-                            LineMark(x: .value(copy("Date", "Дата"), date),
-                                     y: .value(copy("Amount", "Сумма"), NSDecimalNumber(decimal: day.value.expense).doubleValue),
-                                     series: .value(copy("Type", "Тип"), copy("Expenses", "Расходы")))
-                                .foregroundStyle(palette.expense)
-                        }
-                    }
-                }
-                .frame(height: 156)
-                .accessibilityLabel(copy("Daily income and expenses", "Доходы и расходы по дням"))
-                HStack(spacing: 16) {
-                    Label(copy("Income", "Доходы"), systemImage: "circle.fill").foregroundStyle(palette.income)
-                    Label(copy("Expenses", "Расходы"), systemImage: "circle.fill").foregroundStyle(palette.expense)
-                }
-                .font(.caption)
-            }
+            detailsButton(.activity, id: "overview-activity-details")
+            BudgetActivityChart(buckets: report.buckets(groupedBy: .day), copy: copy, height: 156)
         }
+    }
+
+    private func detailsButton(_ page: Details, id: String) -> some View {
+        Button(copy("View details", "Подробнее")) { details = page }
+            .buttonStyle(BudgetChipStyle())
+            .accessibilityIdentifier(id)
     }
 
     @ViewBuilder

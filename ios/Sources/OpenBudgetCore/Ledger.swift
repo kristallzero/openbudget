@@ -142,7 +142,7 @@ public struct BudgetTotals: Equatable, Sendable {
     public var net: Decimal { income - expense }
     public private(set) var hasPrecisionLoss = false
 
-    fileprivate mutating func add(_ amount: Decimal, kind: TransactionKind) {
+    mutating func add(_ amount: Decimal, kind: TransactionKind) {
         var previous = kind == .income ? income : expense
         var amount = amount
         var rounded = Decimal.zero
@@ -151,6 +151,12 @@ public struct BudgetTotals: Equatable, Sendable {
         guard !rounded.isNaN else { return }
         if kind == .income { income = rounded }
         else { expense = rounded }
+    }
+
+    mutating func add(_ totals: BudgetTotals) {
+        add(totals.income, kind: .income)
+        add(totals.expense, kind: .expense)
+        hasPrecisionLoss = hasPrecisionLoss || totals.hasPrecisionLoss
     }
 }
 
@@ -418,12 +424,16 @@ public struct BudgetLedger: Codable, Equatable, Sendable {
         let year = fields[0]
         let month = fields[1]
         let day = fields[2]
-        let leap = year.isMultiple(of: 4) && (!year.isMultiple(of: 100) || year.isMultiple(of: 400))
-        let monthDays = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        let monthDays = daysInMonths(year: year)
         guard (1...monthDays[month - 1]).contains(day) else { return nil }
         let years = year - 1
         let precedingDays = 365 * years + years / 4 - years / 100 + years / 400
         return precedingDays + monthDays.prefix(month - 1).reduce(0, +) + day
+    }
+
+    static func daysInMonths(year: Int) -> [Int] {
+        let leap = year.isMultiple(of: 4) && (!year.isMultiple(of: 100) || year.isMultiple(of: 400))
+        return [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
     }
 
     private static let currencyScales: [String: Int] = {

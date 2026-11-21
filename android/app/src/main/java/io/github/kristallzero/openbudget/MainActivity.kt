@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -82,6 +83,8 @@ private enum class AppPage(val icon: BudgetIconKind) {
     TRANSACTION(BudgetIconKind.JOURNAL),
     SIGN_IN(BudgetIconKind.SETTINGS),
     CURRENCY(BudgetIconKind.SETTINGS),
+    CATEGORY_REPORT(BudgetIconKind.OVERVIEW),
+    SERIES_REPORT(BudgetIconKind.OVERVIEW),
 }
 
 internal typealias BudgetAction = (suspend () -> Unit) -> Unit
@@ -102,6 +105,11 @@ private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
     var syncOpen by rememberSaveable { mutableStateOf(false) }
     var credentialsChanged by rememberSaveable { mutableStateOf(false) }
     var journalFilter by remember { mutableStateOf(JournalFilter()) }
+    var journalReportBack by rememberSaveable { mutableStateOf<AppPage?>(null) }
+    var reportFrom by rememberSaveable { mutableStateOf("") }
+    var reportUntil by rememberSaveable { mutableStateOf("") }
+    var seriesDefaultInterval by rememberSaveable { mutableStateOf(BudgetReportInterval.MONTH) }
+    val reportScreens = rememberSaveableStateHolder()
     var ignoredMergeToken by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(repository) {
@@ -149,12 +157,20 @@ private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
             page = AppPage.TRANSACTION
         }
         val openJournal: (JournalFilter) -> Unit = { filter ->
+            journalReportBack = page.takeIf { it == AppPage.CATEGORY_REPORT || it == AppPage.SERIES_REPORT }
             journalFilter = filter
             page = AppPage.JOURNAL
+        }
+        val openReport: (AppPage, JournalFilter) -> Unit = { destination, period ->
+            reportFrom = period.from
+            reportUntil = period.until
+            reportScreens.removeState(destination.name)
+            page = destination
         }
         val navigateBack: () -> Unit = {
             page = when (page) {
                 AppPage.CATEGORIES -> AppPage.JOURNAL
+                AppPage.JOURNAL -> (journalReportBack ?: AppPage.OVERVIEW).also { journalReportBack = null }
                 AppPage.TRANSACTION, AppPage.SIGN_IN, AppPage.CURRENCY -> backPage
                 else -> AppPage.OVERVIEW
             }
@@ -169,7 +185,7 @@ private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
         }
         val files = rememberBudgetFiles(state, journalFilter, repository, launch)
         val tabs = listOf(AppPage.OVERVIEW, AppPage.JOURNAL, AppPage.SETTINGS)
-        val hasBack = page !in tabs
+        val hasBack = page !in tabs || page == AppPage.JOURNAL && journalReportBack != null
         fun title(destination: AppPage) = when (destination) {
             AppPage.OVERVIEW -> t("Overview", "Обзор")
             AppPage.JOURNAL -> t("Transactions", "Операции")
@@ -178,6 +194,8 @@ private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
             AppPage.TRANSACTION -> if (editingId == null) t("New transaction", "Новая операция") else t("Edit transaction", "Изменить операцию")
             AppPage.SIGN_IN -> t("OpenBudget", "OpenBudget")
             AppPage.CURRENCY -> t("Main currency", "Основная валюта")
+            AppPage.CATEGORY_REPORT -> t("Categories report", "Отчёт по категориям")
+            AppPage.SERIES_REPORT -> t("Income and expenses", "Доходы и расходы")
         }
 
         BackHandler(page != AppPage.OVERVIEW) { navigateBack() }
@@ -250,10 +268,23 @@ private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
                         CircularProgressIndicator(Modifier.size(32.dp))
                     }
                     else -> when (page) {
-                        AppPage.OVERVIEW -> OverviewScreen(
-                            state, onNew = { edit(null, "expense") }, onJournal = openJournal,
-                            onCurrency = openCurrency, onEdit = { edit(it, it.type) },
-                        )
+                        AppPage.OVERVIEW -> reportScreens.SaveableStateProvider(page.name) {
+                            OverviewScreen(
+                                state, onNew = { edit(null, "expense") }, onJournal = openJournal,
+                                onCurrency = openCurrency, onEdit = { edit(it, it.type) },
+                                onCategoryReport = { openReport(AppPage.CATEGORY_REPORT, it) },
+                                onSeriesReport = { period, interval ->
+                                    seriesDefaultInterval = interval
+                                    openReport(AppPage.SERIES_REPORT, period)
+                                },
+                            )
+                        }
+                        AppPage.CATEGORY_REPORT -> reportScreens.SaveableStateProvider(page.name) {
+                            CategoryReportScreen(state, JournalFilter(from = reportFrom, until = reportUntil), openJournal)
+                        }
+                        AppPage.SERIES_REPORT -> reportScreens.SaveableStateProvider(page.name) {
+                            SeriesReportScreen(state, JournalFilter(from = reportFrom, until = reportUntil), seriesDefaultInterval, openJournal)
+                        }
                         AppPage.JOURNAL -> JournalScreen(
                             state, journalFilter, onFilter = { journalFilter = it },
                             onNew = { edit(null, journalFilter.type ?: "expense") },

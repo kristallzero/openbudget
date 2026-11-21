@@ -58,6 +58,7 @@ internal data class JournalFilter(
     val max: String = "",
     val createdFrom: String = "",
     val createdUntil: String = "",
+    val categorySubtree: Boolean = true,
 )
 
 internal data class CategoryOption(val category: BudgetCategory, val name: String, val depth: Int)
@@ -94,6 +95,7 @@ internal fun selectedTransactions(state: BudgetState, filter: JournalFilter): Li
     val preferences = state.account.preferences
     fun belongs(id: Long): Boolean {
         val root = filter.categoryId ?: return true
+        if (!filter.categorySubtree) return id == root
         var current: Long? = id
         val visited = mutableSetOf<Long>()
         while (current != null && visited.add(current)) {
@@ -265,7 +267,7 @@ internal fun JournalScreen(
                 for (type in listOf(null, "expense", "income")) {
                     FilterChip(
                         selected = filter.type == type,
-                        onClick = { onFilter(filter.copy(type = type, categoryId = null)) },
+                        onClick = { onFilter(filter.copy(type = type, categoryId = null, categorySubtree = true)) },
                         label = { Text(t.type(type.orEmpty())) },
                     )
                 }
@@ -399,7 +401,15 @@ private fun JournalFilters(state: BudgetState, current: JournalFilter, close: ()
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 BudgetField(value.query, { value = value.copy(query = it) }, t("Description", "Описание"), "journal-filter-query")
-                BudgetChoice(t("Category", "Категория"), "journal-filter-category", value.categoryId, options) { value = value.copy(categoryId = it) }
+                BudgetChoice(t("Category", "Категория"), "journal-filter-category", value.categoryId, options) {
+                    value = value.copy(categoryId = it, categorySubtree = true)
+                }
+                if (value.categoryId != null) {
+                    BudgetChoice(t("Category scope", "Область категории"), "journal-filter-category-scope", value.categorySubtree,
+                        listOf(true to t("Whole branch", "Вся ветка"), false to t("Category only", "Только категория"))) {
+                        value = value.copy(categorySubtree = it)
+                    }
+                }
                 BudgetCurrencyChoice(value.currency.orEmpty(), t("Currency", "Валюта"), "journal-filter-currency", {
                     value = value.copy(currency = it.ifBlank { null })
                 }, allowAny = true)

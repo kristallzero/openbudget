@@ -53,6 +53,8 @@ internal fun OverviewScreen(
     onJournal: (JournalFilter) -> Unit,
     onCurrency: () -> Unit,
     onEdit: (BudgetTransaction) -> Unit,
+    onCategoryReport: (JournalFilter) -> Unit,
+    onSeriesReport: (JournalFilter, BudgetReportInterval) -> Unit,
 ) {
     val t = LocalBudgetCopy.current
     val preferences = state.account.preferences
@@ -82,6 +84,7 @@ internal fun OverviewScreen(
             .thenBy(BudgetTransaction::position).thenBy(BudgetTransaction::id)).take(5)
     }
     val filter = JournalFilter(from = start?.toString().orEmpty(), until = end?.toString().orEmpty())
+    val daily = remember(report.series) { budgetSeries(report.series, BudgetReportInterval.DAY, start, end) }
     val income = budgetIncome()
     val expense = budgetExpense()
     val netColor = if (report.net.signum() < 0) expense else income
@@ -145,15 +148,23 @@ internal fun OverviewScreen(
         item {
             BudgetPanel(Modifier.testTag("report-categories")) {
                 SectionTitle(t("Expenses by category", "Расходы по категориям"))
+                TextButton(onClick = { onCategoryReport(filter) }, modifier = Modifier.testTag("category-report-details")) {
+                    Text(t("View details", "Подробнее"))
+                }
                 ExpenseChart(report, onCategory = { onJournal(filter.copy(type = "expense", categoryId = it)) })
             }
         }
         item {
             BudgetPanel(Modifier.testTag("report-series")) {
                 SectionTitle(t("Income and expenses", "Доходы и расходы"))
-                SeriesChart(report, preferences, onDay = {
-                    onJournal(JournalFilter(from = it.toString(), until = it.toString()))
-                })
+                TextButton(
+                    onClick = {
+                        onSeriesReport(filter, if (period == ReportPeriod.MONTH) BudgetReportInterval.WEEK else BudgetReportInterval.MONTH)
+                    }, modifier = Modifier.testTag("series-report-details"),
+                ) { Text(t("View details", "Подробнее")) }
+                SeriesChart(daily, report.currency, preferences) { bucket ->
+                    onJournal(filter.copy(from = bucket.start.toString(), until = bucket.end.toString()))
+                }
             }
         }
         if (report.originals.isNotEmpty()) item {
@@ -227,26 +238,9 @@ private fun ExpenseChart(report: BudgetReport, onCategory: (Long) -> Unit) {
         MutedText(t("No expenses in this period", "Нет расходов за этот период"))
         return
     }
-    val colors = if (LocalBudgetDark.current) {
-        listOf(Color(0xFF9BD3FF), Color(0xFFC6BEFF), Color(0xFF83DEB3), Color(0xFFFFD18D), Color(0xFFF6A5CA))
-    } else {
-        listOf(Color(0xFF367BA7), Color(0xFF8D76D1), Color(0xFF3A9B74), Color(0xFFC18A32), Color(0xFFBA6392))
-    }
-    val total = categories.fold(BigDecimal.ZERO) { sum, category -> sum + category.totals.expense }
+    val colors = reportCategoryColors()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.fillMaxWidth().height(162.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(144.dp)) {
-                var angle = -90f
-                val inset = 10.dp.toPx()
-                categories.forEachIndexed { index, category ->
-                    val sweep = (category.totals.expense.toDouble() / total.toDouble() * 360).toFloat()
-                    drawArc(colors[index % colors.size], angle, sweep, false, Offset(inset, inset),
-                        Size(size.width - 2 * inset, size.height - 2 * inset), style = Stroke(20.dp.toPx()))
-                    angle += sweep
-                }
-            }
-            Text(t.money(total, report.currency), style = MaterialTheme.typography.titleMedium)
-        }
+        CategoryDonut(categories.map { it.totals.expense }, report.currency, colors)
         categories.forEachIndexed { index, category ->
             Row(
                 Modifier.fillMaxWidth().clickable { onCategory(category.id) }.heightIn(min = 48.dp),
@@ -262,13 +256,47 @@ private fun ExpenseChart(report: BudgetReport, onCategory: (Long) -> Unit) {
 }
 
 @Composable
-private fun SeriesChart(report: BudgetReport, preferences: BudgetPreferences, onDay: (LocalDate) -> Unit) {
+internal fun reportCategoryColors(): List<Color> = if (LocalBudgetDark.current) {
+    listOf(Color(0xFF9BD3FF), Color(0xFFC6BEFF), Color(0xFF83DEB3), Color(0xFFFFD18D), Color(0xFFF6A5CA))
+} else {
+    listOf(Color(0xFF367BA7), Color(0xFF8D76D1), Color(0xFF3A9B74), Color(0xFFC18A32), Color(0xFFBA6392))
+}
+
+@Composable
+internal fun CategoryDonut(amounts: List<BigDecimal>, currency: String, colors: List<Color>) {
     val t = LocalBudgetCopy.current
-    if (report.series.isEmpty()) {
-        MutedText(t("No transactions in this period", "Нет операций за этот период"))
+    val total = amounts.fold(BigDecimal.ZERO, BigDecimal::add)
+    Box(Modifier.fillMaxWidth().height(162.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(144.dp)) {
+            var angle = -90f
+            val inset = 10.dp.toPx()
+            amounts.forEachIndexed { index, amount ->
+                val sweep = (amount.toDouble() / total.toDouble() * 360).toFloat()
+                drawArc(colors[index % colors.size], angle, sweep, false, Offset(inset, inset),
+                    Size(size.width - 2 * inset, size.height - 2 * inset), style = Stroke(20.dp.toPx()))
+                angle += sweep
+            }
+        }
+        Text(t.money(total, currency), style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+internal fun SeriesChart(
+    buckets: List<BudgetSeriesBucket>,
+    currency: String,
+    preferences: BudgetPreferences,
+    expanded: Boolean = false,
+    onBucket: (BudgetSeriesBucket) -> Unit,
+) {
+    val t = LocalBudgetCopy.current
+    if (buckets.isEmpty()) {
+        MutedText(if (expanded) t("No totals available for this period", "Нет сумм за этот период")
+            else t("No transactions in this period", "Нет операций за этот период"))
         return
     }
-    val ratio = report.series.maxOf { maxOf(it.totals.income, it.totals.expense) }.toDouble().coerceAtLeast(0.01)
+    val ratio = buckets.maxOf { maxOf(it.totals.income, it.totals.expense) }.toDouble().coerceAtLeast(0.01)
+    val chartHeight = if (expanded) 172 else 94
     val income = budgetIncome()
     val expense = budgetExpense()
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -276,20 +304,21 @@ private fun SeriesChart(report: BudgetReport, preferences: BudgetPreferences, on
         Text(t("Expenses", "Расходы"), color = expense, style = MaterialTheme.typography.labelLarge)
     }
     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-        items(report.series, key = { it.date.toString() }) { point ->
+        items(buckets, key = { it.start.toString() }) { point ->
+            val label = t.date(point.start.toString(), preferences.dateFormat)
             Column(
-                Modifier.width(86.dp).clickable(
-                    onClickLabel = t("View transactions for ${point.date}", "Операции за ${point.date}"),
-                ) { onDay(point.date) }.padding(4.dp),
+                Modifier.width(if (expanded) 107.dp else 86.dp).clickable(
+                    onClickLabel = t("View transactions for $label", "Операции за $label"),
+                ) { onBucket(point) }.padding(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Row(Modifier.height(104.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
-                    Box(Modifier.width(16.dp).height((point.totals.income.toDouble() / ratio * 94).dp).background(income, RoundedCornerShape(4.dp)))
-                    Box(Modifier.width(16.dp).height((point.totals.expense.toDouble() / ratio * 94).dp).background(expense, RoundedCornerShape(4.dp)))
+                Row(Modifier.height((chartHeight + 10).dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
+                    Box(Modifier.width(16.dp).height((point.totals.income.toDouble() / ratio * chartHeight).dp).background(income, RoundedCornerShape(4.dp)))
+                    Box(Modifier.width(16.dp).height((point.totals.expense.toDouble() / ratio * chartHeight).dp).background(expense, RoundedCornerShape(4.dp)))
                 }
-                Text(t.date(point.date.toString(), preferences.dateFormat), style = MaterialTheme.typography.labelSmall)
-                Text("+" + t.money(point.totals.income, report.currency), color = income, style = MaterialTheme.typography.labelSmall)
-                Text("−" + t.money(point.totals.expense, report.currency), color = expense, style = MaterialTheme.typography.labelSmall)
+                Text(label, style = MaterialTheme.typography.labelSmall)
+                Text("+" + t.money(point.totals.income, currency), color = income, style = MaterialTheme.typography.labelSmall)
+                Text("−" + t.money(point.totals.expense, currency), color = expense, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

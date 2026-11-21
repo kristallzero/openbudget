@@ -51,9 +51,7 @@ private struct BudgetHome: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab: BudgetTab = .overview
     @State private var editor: TransactionSelection?
-    @State private var journalKind: TransactionKind?
-    @State private var journalCategory: UUID?
-    @State private var journalDates: ClosedRange<String>?
+    @State private var journalFilter = BudgetJournalFilter()
     @State private var accountPage: BudgetAccountPage?
     @State private var reviewAfterSignIn = false
 
@@ -63,10 +61,8 @@ private struct BudgetHome: View {
             if let ledger = budget.ledger {
                 TabView(selection: $tab) {
                     NavigationStack {
-                        BudgetOverview(ledger: ledger, copy: copy, add: { editor = .init(record: nil) }, openJournal: { kind, category, dates in
-                            journalKind = kind
-                            journalCategory = category
-                            journalDates = dates
+                        BudgetOverview(ledger: ledger, copy: copy, add: { editor = .init(record: nil) }, openJournal: { selection in
+                            journalFilter = selection
                             tab = .transactions
                         }, edit: { editor = .init(record: $0) })
                             .navigationTitle(copy("Overview", "Обзор"))
@@ -79,7 +75,7 @@ private struct BudgetHome: View {
                     NavigationStack {
                         BudgetJournal(ledger: ledger, copy: copy, add: { editor = .init(record: nil) }, edit: {
                             editor = .init(record: $0)
-                        }, budget: budget, kind: $journalKind, categoryID: $journalCategory, dates: $journalDates)
+                        }, budget: budget, selection: $journalFilter)
                         .navigationTitle(copy("Transactions", "Операции"))
                         .budgetInlineTitle()
                         .toolbar { accountToolbar(copy) }

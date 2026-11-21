@@ -36,6 +36,50 @@ final class BudgetUITests: XCTestCase {
     }
 
     @MainActor
+    func testExpandedReportsRetainPeriodAndOpenMatchingJournal() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.buttons["guest-sign-in"].waitForExistence(timeout: 10))
+
+        let suffix = String(UUID().uuidString.prefix(6))
+        let note = "Report transaction " + suffix
+        tap(app.buttons["add-transaction"])
+        enter(app.textFields["transaction-amount"], "8.25")
+        tap(app.buttons["transaction-new-category"])
+        enter(app.textFields["category-name"], "Report QA " + suffix)
+        tap(app.buttons["save-category"])
+        enter(app.textViews["transaction-note"].exists ? app.textViews["transaction-note"] : app.textFields["transaction-note"], note)
+        tap(app.buttons["transaction-toolbar-save"])
+
+        tap(app.buttons["overview-period"])
+        tap(app.buttons["All time"].firstMatch)
+        reveal(app.buttons["overview-category-details"], in: app)
+        tap(app.buttons["overview-category-details"])
+        XCTAssertTrue(app.navigationBars["Category report"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["report-date-range"].label, "All time")
+        tap(app.buttons["report-category-level"])
+        tap(app.buttons["Level 3"].firstMatch)
+        XCTAssertTrue(app.buttons["report-category-level"].label.contains("Level 3"))
+        tap(app.buttons["Income"].firstMatch)
+        XCTAssertTrue(app.staticTexts["No converted transactions in these categories."].waitForExistence(timeout: 5))
+
+        tap(app.navigationBars["Category report"].buttons["Overview"])
+        reveal(app.buttons["overview-activity-details"], in: app)
+        tap(app.buttons["overview-activity-details"])
+        XCTAssertTrue(app.navigationBars["Activity report"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["report-date-range"].label, "All time")
+        tap(app.buttons["report-activity-interval"])
+        tap(app.buttons["Quarter"].firstMatch)
+        XCTAssertTrue(app.buttons["report-activity-interval"].label.contains("Quarter"))
+        let period = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "report-period-")).firstMatch
+        reveal(period, in: app)
+        tap(period)
+        XCTAssertTrue(app.buttons["journal-report-dates"].waitForExistence(timeout: 5))
+        XCTAssertTrue(record(note, in: app).waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testGuestImportsAndExportsLocalFile() throws {
         guard ProcessInfo.processInfo.environment["OPENBUDGET_TEST_LOCAL_FILES"] == "1" else {
             throw XCTSkip("Enable the local Files round trip on an isolated simulator.")
@@ -181,6 +225,12 @@ final class BudgetUITests: XCTestCase {
     @MainActor private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), element.debugDescription, file: file, line: line)
         element.tap()
+    }
+
+    @MainActor private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<8 where !element.isHittable {
+            app.swipeUp()
+        }
     }
 
     @MainActor private func tapFileIcon(_ cell: XCUIElement, in app: XCUIApplication,
