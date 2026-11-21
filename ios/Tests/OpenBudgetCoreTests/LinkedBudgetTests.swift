@@ -1,0 +1,188 @@
+import CryptoKit
+import Foundation
+import Testing
+@testable import OpenBudgetCore
+
+@MainActor
+@Test func linkedWorkspaceReopensPendingAndUsesCursorAfterIdempotentReplay() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let storage = LedgerStore(fileURL: directory.appendingPathComponent("original-guest"), key: SymmetricKey(size: .bits256))
+    let original = Step.record(id: 31, amount: "22.00", currency: "USD")
+    let edited = Step.record(id: 31, amount: "25.25", currency: "USD", etag: "record-31-updated")
+    let webRecord = Step.record(id: 34, amount: "44.00", currency: "USD", etag: "web-34")
+    let newRecord = Step.record(id: 81, amount: "11.50", categoryID: 9, currency: "USD")
+    let newCategory = #"""
+        {"id":9,"parent_id":null,"name":"Local","record_type":"expense","children":[],"etag":"category-9",
+         "position":"9","created_at":"2026-11-21T12:00:00Z","updated_at":"2026-11-21T12:00:00Z"}
+        """#
+    let delta = #"[{"kind":"records","id":34,"position":"2","item":\#(webRecord)}]"#
+    let fixture = ServerFixture(
+        [.login(), .account(token: "access.one")] +
+        Step.snapshot(start: "5", end: "5", category: Step.category(name: "Parks", parent: 7),
+                      records: [original, Step.record(id: 34, amount: "22.00", currency: "USD")]) +
+        [
+            .init(path: "/account", token: "access.one", disconnected: true),
+            .init(path: "/auth/refresh", method: "POST", cookie: "refresh_token=first",
+                  response: #"{"access_token":"access.two"}"#,
+                  headers: ["Set-Cookie": "refresh_token=next; Path=/api/v1/auth; HttpOnly"]),
+            .account(token: "access.two"),
+            .init(path: "/categories", method: "POST", token: "access.two", json: #"{"name":"Local","record_type":"expense"}"#,
+                  idempotency: "new-category", disconnected: true),
+            .account(token: "access.two"),
+            .init(path: "/categories", method: "POST", token: "access.two", json: #"{"name":"Local","record_type":"expense"}"#,
+                  idempotency: "new-category", response: newCategory, status: 201),
+            .init(path: "/records/31", method: "PATCH", token: "access.two", json: #"{"amount":"25.25"}"#,
+                  etag: "record-31", idempotency: "edited", response: edited),
+            .init(path: "/records", method: "POST", token: "access.two",
+                  json: #"{"category_id":9,"occurred_on":"2026-11-21","amount":"11.50","currency":"USD","description":null}"#,
+                  idempotency: "new-record", response: newRecord, status: 201),
+            .feed(cursor: "9", after: "5", changes: delta, token: "access.two"),
+            .account(token: "access.two"),
+            .feed(cursor: "9", token: "access.two"),
+            .init(path: "/auth/logout", method: "POST", cookie: "refresh_token=next", disconnected: true)
+        ]
+    )
+    func workspace() -> BudgetWorkspace {
+        BudgetWorkspace(storage: storage) { origin, _ in try BudgetServer(origin: origin) { try await fixture.next($0) } }
+    }
+    let device = workspace()
+    try device.open()
+    try device.apply { ledger in
+        let food = BudgetCategory(name: "Guest", kind: .expense)
+        try ledger.saveCategory(food)
+        try ledger.saveTransaction(BudgetTransaction(categoryID: food.id, kind: .expense, amount: "3",
+                                                     currency: "USD", date: "2026-11-21", note: "Guest only"))
+    }
+    try await device.signIn(origin: "https://budget.example.test", email: "fixture@example.test", password: "fixture-password")
+    #expect(device.ledger?.report().expense == Decimal(44))
+    #expect(device.mergePreview?.guestTransactionCount == 1)
+    try device.dismissMerge()
+    let category = BudgetCategory(name: "Local", kind: .expense)
+    let local = BudgetTransaction(categoryID: category.id, kind: .expense, amount: "11.50", currency: "USD", date: "2026-11-21")
+    try device.apply { ledger in
+        var pending = try #require(ledger.transactions.first { $0.amount == "22.00" && $0.portableIdentity?.id == "31" })
+        pending.amount = "25.25"
+        try ledger.saveTransaction(pending)
+        try ledger.saveCategory(category)
+        try ledger.saveTransaction(local)
+    }
+    #expect(device.pendingCount == 3)
+    await device.sync()
+    #expect(device.status == .offline)
+    #expect(device.ledger?.report().expense == Decimal(string: "58.75"))
+
+    let restarted = workspace()
+    try restarted.open()
+    #expect(restarted.status == .offline)
+    #expect(restarted.account?.id == 446)
+    #expect(restarted.pendingCount == 3)
+    #expect(restarted.ledger?.transactions.contains(where: { $0.id == local.id }) == true)
+    await restarted.sync()
+    #expect(restarted.status == .offline)
+    #expect(restarted.pendingCount == 3)
+
+    await restarted.sync()
+    #expect(restarted.pendingCount == 0)
+    #expect(restarted.status == .synced)
+    #expect(restarted.ledger?.report().expense == Decimal(string: "80.75"))
+    #expect(restarted.ledger?.transactions.first { $0.id == local.id }?.categoryID == category.id)
+    #expect(restarted.ledger?.transactions.count == 3)
+
+    try await restarted.signOut()
+    #expect(restarted.status == .guest)
+    #expect(restarted.account == nil)
+    #expect(restarted.ledger?.transactions.single?.note == "Guest only")
+    #expect(await fixture.remaining == 0)
+}
+
+@MainActor
+@Test func linkedWorkspaceRetainsAConflictAndCanChooseExplicitServerVersion() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let storage = LedgerStore(fileURL: directory.appendingPathComponent("guest"), key: SymmetricKey(size: .bits256))
+    let first = Step.record(id: 31, amount: "10.00", currency: "USD")
+    let new = Step.record(id: 31, amount: "44.00", currency: "USD", etag: "web-update")
+    let delta = #"[{"kind":"records","id":31,"position":"1","item":\#(new)}]"#
+    let fixture = ServerFixture(
+        [.login(), .account(token: "access.one")] +
+        Step.snapshot(start: "5", end: "5", category: Step.category(name: "Parks", parent: 7),
+                      records: [first, Step.record(id: 34, amount: "12.00", currency: "USD")]) +
+        [
+            .account(token: "access.one"),
+            .init(path: "/records/31", method: "PATCH", token: "access.one", json: #"{"amount":"20.07"}"#,
+                  etag: "record-31", idempotency: "conflicted",
+                  response: #"{"error":{"code":"conflict","message":"Server changed."}}"#, status: 412),
+            .feed(cursor: "6", after: "5", changes: delta),
+            .account(token: "access.one"),
+            .feed(cursor: "6")
+        ]
+    )
+    let device = BudgetWorkspace(storage: storage) { origin, _ in try BudgetServer(origin: origin) { try await fixture.next($0) } }
+    try device.open()
+    try await device.signIn(origin: "https://budget.example.test", email: "fixture@example.test", password: "fixture-password")
+    try device.apply { ledger in
+        var pending = try #require(ledger.transactions.first { $0.amount == "10.00" })
+        pending.amount = "20.07"
+        try ledger.saveTransaction(pending)
+    }
+    await device.sync()
+    #expect(device.status == .conflict)
+    #expect(device.pendingCount == 1)
+    #expect(device.ledger?.report().expense == Decimal(56))
+    let conflict = try #require(device.conflicts.first)
+    #expect(conflict.message == "Server changed.")
+    #expect(conflict.canUseLocal)
+    try device.resolveConflict(conflict.id, useServer: true)
+    #expect(device.pendingCount == 0)
+    #expect(device.conflicts.isEmpty)
+    #expect(device.ledger?.report().expense == Decimal(56))
+    #expect(await fixture.remaining == 0)
+}
+
+private extension Array {
+    var single: Element? { count == 1 ? first : nil }
+}
+
+@MainActor
+@Test func expiredSessionLeavesTheLinkedBudgetAndPendingWritesOnDisk() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let storage = LedgerStore(fileURL: directory.appendingPathComponent("guest"), key: SymmetricKey(size: .bits256))
+    let original = Step.record(id: 31, amount: "22.00", currency: "USD")
+    let fixture = ServerFixture(
+        [.login(), .account(token: "access.one")] +
+        Step.snapshot(start: "5", end: "5", category: Step.category(name: "Parks", parent: 7),
+                      records: [original, Step.record(id: 34, amount: "22.00", currency: "USD")]) +
+        [
+            .init(path: "/account", token: "access.one", status: 401),
+            .init(path: "/auth/refresh", method: "POST", cookie: "refresh_token=first", status: 401),
+        ]
+    )
+    func workspace() -> BudgetWorkspace {
+        BudgetWorkspace(storage: storage) { origin, _ in try BudgetServer(origin: origin) { try await fixture.next($0) } }
+    }
+    let device = workspace()
+    try device.open()
+    try await device.signIn(origin: "https://budget.example.test", email: "fixture@example.test", password: "fixture-password")
+    try device.apply { ledger in
+        let category = try #require(ledger.categories.first)
+        try ledger.saveTransaction(BudgetTransaction(categoryID: category.id, kind: .expense,
+                                                     amount: "7.00", currency: "USD", date: "2026-11-21"))
+    }
+    await device.sync()
+    #expect(device.status == .needsSignIn)
+    #expect(device.pendingCount == 1)
+
+    let restarted = workspace()
+    try restarted.open()
+    #expect(restarted.status == .needsSignIn)
+    #expect(restarted.account?.id == 446)
+    #expect(restarted.pendingCount == 1)
+    #expect(restarted.ledger?.report().expense == Decimal(51))
+    await restarted.sync()
+    #expect(await fixture.remaining == 0)
+}

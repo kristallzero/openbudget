@@ -79,10 +79,8 @@ and a temporarily unavailable exchange rate.
   currency review, refresh session rotation, local ID remapping, and a change
   feed interrupted between pages. The JVM report test and Android Lint passed.
 
-## Later iOS delivery
+## iOS delivery
 
-Build a SwiftUI shell using the existing iOS frames and shared design tokens.
-Implement the encrypted guest and linked workspaces, local reporting and the
-iOS document picker before connecting authentication and the change feed. Use
-the same snapshot, currency and conflict rules, then repeat the offline and
-web-to-device acceptance on an iOS runtime.
+See the [iOS delivery and acceptance plan](../ios/README.md). It uses the same
+snapshot, currency and conflict rules and repeats the offline and web-to-device
+acceptance on an iOS runtime.
