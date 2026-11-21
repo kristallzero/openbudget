@@ -43,13 +43,19 @@ Database schema changes use numbered migrations.
   deferred currency reconciliation, and user-reviewed conflicts.
   See [desktop synchronization](docs/desktop-sync.md).
 
+## Android delivery
+
+- Native Kotlin and Jetpack Compose Material 3 use the shared OpenBudget API.
+- The guest and linked budgets support local editing, reports, imports,
+  exports and incremental account sync. See the [Android delivery and
+  acceptance plan](docs/android-plan.md).
+
 ## Later clients and capabilities
 
-- Android: Kotlin with Jetpack Compose Material 3.
 - iOS: SwiftUI and an owned UI kit using the shared design tokens.
 - Password recovery, account deletion, connected-device management and
   recurring transactions require separate implementation scope.
-- Offline editing on other clients and server-pushed updates remain deferred.
+- iOS offline editing and server-pushed updates remain deferred.
 
-The current delivery does not include native mobile projects or packages,
-CI/CD, deployment work or server-managed announcements.
+CI/CD, deployment work and server-managed announcements require separate
+implementation scope.

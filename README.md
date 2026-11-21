@@ -94,6 +94,13 @@ The Electron client reuses the web interface and supports local transactions
 and reports from its first launch. See the [desktop build and run
 instructions](desktop/README.md) and [synchronization rules](docs/desktop-sync.md).
 
+### Android app
+
+The native Kotlin and Compose app opens a local budget on first launch. It
+supports transactions, categories, reports and portable files offline. Sign
+in to sync with OpenBudget on the web and desktop. See the [Android build and
+run instructions](android/README.md) and the [delivery plan](docs/android-plan.md).
+
 During `0.1.0-dev`, the API contract may change incompatibly. Apply the
 versioned database migrations when updating the server. API compatibility
 support begins with completed `0.1.0`.
