@@ -12,6 +12,11 @@ import (
 	"github.com/joho/godotenv"
 )
 
+const (
+	MaxImportBytes = 5 << 20
+	MaxImportRows  = 5000
+)
+
 type Config struct {
 	Environment     string
 	HTTPHost        string
@@ -62,13 +67,13 @@ func Load() (Config, error) {
 	if cookieSameSite == "none" && environment != "production" {
 		return Config{}, fmt.Errorf("COOKIE_SAME_SITE=none requires production and secure cookies")
 	}
-	importBytes, e := strconv.ParseInt(envOrDefault("IMPORT_MAX_BYTES", "10485760"), 10, 64)
-	if e != nil || importBytes < 1 || importBytes > 104857600 {
-		return Config{}, fmt.Errorf("IMPORT_MAX_BYTES must be between 1 and 104857600")
+	importBytes, e := strconv.ParseInt(envOrDefault("IMPORT_MAX_BYTES", strconv.Itoa(MaxImportBytes)), 10, 64)
+	if e != nil || importBytes < 1 || importBytes > MaxImportBytes {
+		return Config{}, fmt.Errorf("IMPORT_MAX_BYTES must be between 1 and %d", MaxImportBytes)
 	}
-	importRows, e := strconv.Atoi(envOrDefault("IMPORT_MAX_ROWS", "10000"))
-	if e != nil || importRows < 1 || importRows > 100000 {
-		return Config{}, fmt.Errorf("IMPORT_MAX_ROWS must be between 1 and 100000")
+	importRows, e := strconv.Atoi(envOrDefault("IMPORT_MAX_ROWS", strconv.Itoa(MaxImportRows)))
+	if e != nil || importRows < 1 || importRows > MaxImportRows {
+		return Config{}, fmt.Errorf("IMPORT_MAX_ROWS must be between 1 and %d", MaxImportRows)
 	}
 	trustedProxies, err := parseTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
 	if err != nil {

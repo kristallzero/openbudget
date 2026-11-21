@@ -213,24 +213,24 @@ class BudgetRepository(private val store: BudgetStorage, private val http: Budge
         }
     }
 
-    suspend fun updateCredentials(email: String?, currentPassword: String?, newPassword: String?) = serial {
+    suspend fun updateCredentials(email: String?, currentPassword: String?, newPassword: String?): Boolean = serial {
         loaded()
         require(!isGuest()) { "Sign in to edit account credentials." }
         val previous = currentSession()
         val tag = previous.getString("etag")
         val body = JSONObject()
-        email?.trim()?.takeUnless { it == previous.getString("email") }?.let { body.put("email", it) }
-        newPassword?.takeIf(String::isNotBlank)?.let {
-            require(!currentPassword.isNullOrBlank()) { "Enter your current password." }
-            body.put("current_password", currentPassword).put("new_password", it)
-        }
-        if (body.length() == 0) return@serial
+        email?.trim()?.lowercase(Locale.ROOT)?.takeUnless { it == previous.getString("email") }?.let { body.put("email", it) }
+        newPassword?.takeIf(String::isNotBlank)?.let { body.put("new_password", it) }
+        if (body.length() == 0) return@serial false
+        require(!currentPassword.isNullOrBlank()) { "Enter your current password." }
+        body.put("current_password", currentPassword)
         val response = http.request(server(), "PATCH", "/account", body, authHeaders(bearer()) +
             mapOf("Idempotency-Key" to UUID.randomUUID().toString(), "If-Match" to tag))
         val updated = verifyAccount(response.requireBody().copyObject().put("etag", response.headers["etag"]
             ?: throw IOException("The account response has no revision.")))
+        val revoked = response.headers["x-session-revoked"] == "true"
         val prior = workspace()
-        val candidate = if (updated.getJSONObject("preferences").getString("main_currency") !=
+        val candidate = if (!revoked && updated.getJSONObject("preferences").getString("main_currency") !=
             prior.getJSONObject("account").getJSONObject("preferences").getString("main_currency")) {
             download(server(), bearer(), prior, updated)
         } else {
@@ -238,7 +238,14 @@ class BudgetRepository(private val store: BudgetStorage, private val http: Budge
         }
         candidate.pending().filter { it.getString("kind") == "account" && !it.has("conflict") &&
             it.textOrNull("tag") == tag }.forEach { it.put("tag", updated.getString("etag")) }
+        if (revoked) {
+            candidate.remove("refresh_token")
+            accessToken = null
+            sessionScope = null
+            status = SyncStatus.SIGN_IN_REQUIRED
+        }
         replaceWorkspace(candidate)
+        revoked
     }
 
     suspend fun previewCurrency(target: String, manualRates: Map<Long, String> = emptyMap()): CurrencyReview = serial {
@@ -376,7 +383,11 @@ class BudgetRepository(private val store: BudgetStorage, private val http: Budge
         else persist(jsonObject("version" to 1, "active" to GUEST, "server" to DEFAULT_SERVER,
             "workspaces" to jsonObject(GUEST to newWorkspace())))
         require(currentRoot().getInt("version") == 1) { "Unsupported budget storage version." }
-        status = if (isGuest()) SyncStatus.GUEST else SyncStatus.OFFLINE
+        status = when {
+            isGuest() -> SyncStatus.GUEST
+            workspace().textOrNull("refresh_token") == null -> SyncStatus.SIGN_IN_REQUIRED
+            else -> SyncStatus.OFFLINE
+        }
         publish()
     }
 

@@ -147,6 +147,58 @@ private extension Array {
 }
 
 @MainActor
+@Test(arguments: [true, false])
+func emailChangesRequireTheCurrentPasswordAndRespectTheSessionRevocationHeader(revoked: Bool) async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let storage = LedgerStore(fileURL: directory.appendingPathComponent("guest"), key: SymmetricKey(size: .bits256))
+    let originalAccount = Step.account(token: "access.one")
+    var patch = originalAccount
+    patch.method = "PATCH"
+    patch.body = ["email": "updated@example.test", "current_password": "fixture-password"]
+    patch.etag = #""account-446-1""#
+    patch.idempotency = "change-email"
+    patch.response = patch.response.replacingOccurrences(of: "fixture@example.test", with: "updated@example.test")
+    patch.headers["ETag"] = #""account-446-2""#
+    if revoked { patch.headers["X-Session-Revoked"] = "true" }
+    let records = [Step.record(id: 31, amount: "22.00", currency: "USD"), Step.record(id: 34, amount: "22.00", currency: "USD")]
+    let fixture = ServerFixture(
+        [.login(), originalAccount] +
+        Step.snapshot(start: "5", end: "5", category: Step.category(name: "Parks", parent: 7), records: records) +
+        [originalAccount, originalAccount, originalAccount, patch]
+    )
+    func workspace() -> BudgetWorkspace {
+        BudgetWorkspace(storage: storage) { origin, _ in try BudgetServer(origin: origin) { try await fixture.next($0) } }
+    }
+    let device = workspace()
+    try device.open()
+    try await device.signIn(origin: "https://budget.example.test", email: "fixture@example.test", password: "fixture-password")
+    try device.apply { ledger in
+        let category = try #require(ledger.categories.first)
+        try ledger.saveTransaction(BudgetTransaction(categoryID: category.id, kind: .expense,
+                                                     amount: "7.00", currency: "USD", date: "2026-11-21"))
+    }
+    try await device.updateCredentials(email: " FIXTURE@example.test ", currentPassword: nil, newPassword: nil)
+    await #expect(throws: BudgetWorkspaceFailure.self) {
+        try await device.updateCredentials(email: "updated@example.test", currentPassword: nil, newPassword: nil)
+    }
+    try await device.updateCredentials(email: " UPDATED@example.test ", currentPassword: "fixture-password", newPassword: nil)
+    #expect(device.status == (revoked ? .needsSignIn : .synced))
+    #expect(device.account?.email == "updated@example.test")
+    #expect(device.pendingCount == 1)
+
+    let restarted = workspace()
+    try restarted.open()
+    #expect(restarted.status == (revoked ? .needsSignIn : .offline))
+    #expect(restarted.account?.email == "updated@example.test")
+    #expect(restarted.pendingCount == 1)
+    #expect(restarted.ledger?.report().expense == Decimal(51))
+    if revoked { await restarted.sync() }
+    #expect(await fixture.remaining == 0)
+}
+
+@MainActor
 @Test func expiredSessionLeavesTheLinkedBudgetAndPendingWritesOnDisk() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

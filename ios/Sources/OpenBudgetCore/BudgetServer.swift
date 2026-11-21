@@ -334,7 +334,8 @@ public struct BudgetServer: Sendable {
                   let etag = response.value(forHTTPHeaderField: "ETag"), !etag.isEmpty
             else { throw Failure.invalidResponse }
             account.etag = etag
-            return .account(account)
+            let sessionsRevoked = response.value(forHTTPHeaderField: "X-Session-Revoked") == "true"
+            return .account(account, sessionsRevoked: sessionsRevoked)
         case .none:
             return .none
         }
@@ -356,14 +357,14 @@ struct BudgetWireMutation: Codable, Equatable, Sendable {
 enum BudgetWriteReceipt: Sendable {
     case category(BudgetServer.Category)
     case record(BudgetServer.Record)
-    case account(BudgetServer.Account)
+    case account(BudgetServer.Account, sessionsRevoked: Bool)
     case none
 
     var etag: String? {
         switch self {
         case let .category(row): row.etag
         case let .record(row): row.etag
-        case let .account(account): account.etag
+        case let .account(account, _): account.etag
         case .none: nil
         }
     }

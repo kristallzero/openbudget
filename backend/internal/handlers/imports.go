@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"github.com/gin-gonic/gin"
@@ -11,6 +10,15 @@ import (
 )
 
 func (a *API) createImport(c *gin.Context) {
+	select {
+	case a.importUpload <- struct{}{}:
+		defer func() { <-a.importUpload }()
+	default:
+		c.Header("Retry-After", "5")
+		fail(c, http.StatusTooManyRequests, "RATE_LIMITED", "Another upload is being processed. Try again shortly.")
+		return
+	}
+
 	key, tag, body, ok := mutationInput(c, false)
 	if !ok {
 		return
@@ -20,7 +28,10 @@ func (a *API) createImport(c *gin.Context) {
 		fail(c, 400, "VALIDATION_ERROR", "Choose csv, tsv or xlsx.")
 		return
 	}
-	table, err := portability.Read(c.Request.Context(), format, bytes.NewReader(body), portability.Options{Limits: portability.Limits{MaxBytes: a.ImportMaxBytes, MaxRows: a.ImportMaxRows}, Sheet: c.Query("sheet")})
+	table, err := portability.ReadBytes(c.Request.Context(), format, body, portability.Options{
+		Limits: portability.Limits{MaxBytes: a.ImportMaxBytes, MaxRows: a.ImportMaxRows, MaxUnzipBytes: 32 << 20},
+		Sheet:  c.Query("sheet"),
+	})
 	if err != nil {
 		if len(table.Sheets) > 1 && c.Query("sheet") == "" {
 			c.JSON(400, gin.H{"error": gin.H{"code": "SHEET_SELECTION_REQUIRED", "message": "Select a worksheet before importing."}, "sheets": table.Sheets})
@@ -80,7 +91,7 @@ func (a *API) createImport(c *gin.Context) {
 	}
 
 	fp := a.service.RequestFingerprint(c.Request.Method, c.Request.URL.RequestURI(), tag, body)
-	job, err := a.service.ImportMutation(c, userID(c), key, fp, models.ImportAction{Operation: "create", Format: string(format), Table: table})
+	job, err := a.service.ImportMutation(c.Request.Context(), userID(c), key, fp, models.ImportAction{Operation: "create", Format: string(format), Table: table})
 	if err != nil {
 		failError(c, err)
 		return
@@ -93,7 +104,7 @@ func (a *API) getImport(c *gin.Context) {
 	if !ok {
 		return
 	}
-	job, err := a.service.ImportJob(c, userID(c), id)
+	job, err := a.service.ImportJob(c.Request.Context(), userID(c), id)
 	if err != nil {
 		failError(c, err)
 		return
@@ -133,7 +144,7 @@ func (a *API) importWrite(c *gin.Context, operation string) {
 		}
 	}
 	fp := a.service.RequestFingerprint(c.Request.Method, c.Request.URL.RequestURI(), tag, body)
-	job, err := a.service.ImportMutation(c, userID(c), key, fp, action)
+	job, err := a.service.ImportMutation(c.Request.Context(), userID(c), key, fp, action)
 	if err != nil {
 		failError(c, err)
 		return
@@ -150,7 +161,7 @@ func (a *API) importStatus(c *gin.Context) {
 		fail(c, 400, "VALIDATION_ERROR", "Import idempotency key is required.")
 		return
 	}
-	job, err := a.service.ImportByKey(c, userID(c), key)
+	job, err := a.service.ImportByKey(c.Request.Context(), userID(c), key)
 	if err != nil {
 		failError(c, err)
 		return

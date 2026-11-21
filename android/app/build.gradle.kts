@@ -1,7 +1,19 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val configuredServer = providers.gradleProperty("openbudgetDefaultServer").map { address ->
+    val server = URI(address)
+    require(server.scheme == "https" && server.host != null && server.rawUserInfo == null &&
+        server.rawQuery == null && server.rawFragment == null && server.rawPath in listOf("", "/") &&
+        (server.port == -1 || server.port in 1..65535)) {
+        "openbudgetDefaultServer must be an HTTPS origin."
+    }
+    URI("https", null, server.host, server.port.takeUnless { it == 443 } ?: -1, null, null, null).toASCIIString()
+}.orElse("")
 
 android {
     namespace = "io.github.kristallzero.openbudget"
@@ -14,6 +26,7 @@ android {
         versionCode = 1
         versionName = "0.1.0-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "CONFIGURED_SERVER", "\"${configuredServer.get()}\"")
     }
 
     buildFeatures {

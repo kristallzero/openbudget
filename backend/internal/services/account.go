@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kristallzero/openbudget/backend/internal/apperrors"
 	"github.com/kristallzero/openbudget/backend/internal/models"
@@ -27,22 +28,25 @@ func (s *Service) RequestFingerprint(method, target, tag string, body []byte) []
 }
 func (s *Service) UpdateAccount(ctx context.Context, userID int64, request models.UpdateAccountRequest, key string, fingerprint []byte, version int64) (models.User, error) {
 	u, err := s.repo.UpdateAccountAtomic(ctx, userID, key, fingerprint, version, func(current models.User, stored string) (models.User, *string, error) {
-		var hash *string
+		email := current.Email
 		if request.Email != nil {
-			email := strings.ToLower(*request.Email)
+			email = strings.ToLower(*request.Email)
 			parsed, err := mail.ParseAddress(email)
 			if err != nil || parsed.Address != email {
 				return current, nil, apperrors.New(apperrors.Validation, "Email must be valid.")
 			}
-			current.Email = email
 		}
-		if request.NewPassword != nil {
-			if request.CurrentPassword == nil {
-				return current, nil, apperrors.New(apperrors.Validation, "current_password is required when changing the password.")
+		if email != current.Email || request.NewPassword != nil {
+			if request.CurrentPassword == nil || *request.CurrentPassword == "" {
+				return current, nil, apperrors.New(apperrors.Validation, "Current password is required when changing email or password.")
 			}
-			if !checkPassword(*request.CurrentPassword, stored) {
+			if utf8.RuneCountInString(*request.CurrentPassword) > 128 || !checkPassword(*request.CurrentPassword, stored) {
 				return current, nil, apperrors.New(apperrors.Validation, "Current password is incorrect.")
 			}
+		}
+		current.Email = email
+		var hash *string
+		if request.NewPassword != nil {
 			if !validPassword(*request.NewPassword) {
 				return current, nil, apperrors.New(apperrors.Validation, "Password must contain 8 to 128 characters, including letters and digits.")
 			}

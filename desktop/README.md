@@ -3,7 +3,7 @@
 The Electron application bundles the shared OpenBudget interface. It opens a
 local budget on first launch. Sign in to an OpenBudget server to synchronize
 with other devices. The default address is
-`http://localhost:8088`. Use **Custom server** on the sign-in screen for
+`http://localhost:8088`. Use **Enter a custom server address** on the sign-in screen for
 another installation. Remote installations require HTTPS.
 
 ## Run locally

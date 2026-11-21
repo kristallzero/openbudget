@@ -32,6 +32,7 @@ function harness() {
   const receipts = new Map();
   const transmitted = [];
   const status = [];
+  const clearedSessions = [];
 
   function categoryTree(parent = null) {
     return [...categories.values()].filter((item) => item.parent_id === parent)
@@ -42,6 +43,7 @@ function harness() {
       load: async () => structuredClone(stored),
       save: async (value) => { stored = JSON.parse(JSON.stringify(value)); },
       publish: (result) => status.push(result),
+      clearSession: async (server) => { clearedSessions.push(server); },
       send: async (req) => {
         const url = new URL(req.url);
         const headers = Object.fromEntries(req.headers);
@@ -56,6 +58,10 @@ function harness() {
         if (path === "/auth/logout") return passed(204);
         assert.match(headers.authorization, /^Bearer account-[12]$/);
         const account = Number(headers.authorization.slice(-1));
+        if (path === "/account" && req.method === "PATCH" && read(req).email) {
+          return passed(200, { id: account, email: read(req).email, preferences: { main_currency: "USD" } },
+            [["etag", '"account-next"'], ["x-session-revoked", "true"]]);
+        }
         if (path === "/account") {
           return passed(200, { id: account, preferences: { main_currency: "USD" } }, [["etag", '"account-' + account + '"']]);
         }
@@ -115,7 +121,7 @@ function harness() {
   const setTransport = (status) => { transport = status; };
   const loseNextResponse = () => { injectedLoss = true; };
   const setCookieAccount = (account) => { cookieAccount = account; };
-  return { make, records, categories, transmitted, status, setTransport, loseNextResponse, setCookieAccount };
+  return { make, records, categories, transmitted, status, clearedSessions, setTransport, loseNextResponse, setCookieAccount };
 }
 const decode = (body) => body === null ? undefined : Buffer.from(body).toString("utf8");
 const request = (sync, method, path, body, key, tag) => sync.request({
@@ -130,6 +136,21 @@ const login = async (sync, email = "1") => {
   await sync.sync();
   assert.equal(sync.status().ready, true);
 };
+
+test("credential changes lock the linked budget and clear the server cookie", async () => {
+  const app = harness();
+  const sync = app.make();
+  await login(sync);
+  const result = await request(sync, "PATCH", "/account", { email: "next@example.com", current_password: "oldpassword1" }, "credentials", '"account-1"');
+  assert.equal(result.status, 200);
+  assert.equal(read(result).email, "next@example.com");
+  assert.deepEqual(app.clearedSessions, [origin]);
+  assert.equal(sync.status().state, "signin");
+  assert.equal(read(await request(sync, "GET", "/account")).id, -1);
+  const reopened = app.make();
+  assert.equal(read(await request(reopened, "POST", "/auth/refresh")).access_token, "desktop-local");
+  assert.equal(read(await request(reopened, "GET", "/account")).id, -1);
+});
 
 test("gateway failure restores the account and durable category and record edits after relaunch", async () => {
   const app = harness();

@@ -15,6 +15,7 @@ export function HomePage() {
   const [account, setAccount] = useState<Account>();
   const [restoring, setRestoring] = useState(true);
   const [signingIn, setSigningIn] = useState(false);
+  const [sessionRevoked, setSessionRevoked] = useState(false);
   const queryClient = useQueryClient();
   const desktop = getDesktopBridge();
 
@@ -35,10 +36,18 @@ export function HomePage() {
         void getAccount().then((local) => { if (active) setAccount(local); }).catch(() => {});
       }
     };
+    const requireSignIn = () => {
+      setSigningIn(true);
+      setSessionRevoked(true);
+      queryClient.clear();
+      signedOut();
+    };
     window.addEventListener("openbudget:unauthorized", signedOut);
+    window.addEventListener("openbudget:session-revoked", requireSignIn);
     return () => {
       active = false;
       window.removeEventListener("openbudget:unauthorized", signedOut);
+      window.removeEventListener("openbudget:session-revoked", requireSignIn);
     };
   }, [desktop, queryClient]);
 
@@ -53,7 +62,11 @@ export function HomePage() {
   }
   if (!account || signingIn) return <>
     {desktop && account && <Button onPress={() => setSigningIn(false)}>{account.preferences.language === "ru" ? "Продолжить локально" : "Continue locally"}</Button>}
-    <AuthPanel onAuthenticated={(next) => { setAccount(next); setSigningIn(false); }} />
+    <AuthPanel sessionRevoked={sessionRevoked} onAuthenticated={(next) => {
+      setAccount(next);
+      setSigningIn(false);
+      setSessionRevoked(false);
+    }} />
   </>;
   return <I18nProvider locale={account.preferences.language === "ru" ? "ru-RU" : "en-US"}>
     {!desktop && <UpdateNotice language={account.preferences.language} isBusy={isBusy} />}

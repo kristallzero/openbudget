@@ -31,6 +31,7 @@ type User struct {
 	Preferences       Preferences `json:"preferences"`
 	Version           int64       `json:"-"`
 	ReportingRevision int64       `json:"-"`
+	SessionsRevoked   bool        `json:"-"`
 	Email             string      `json:"email"`
 	CreatedAt         time.Time   `json:"created_at"`
 	UpdatedAt         time.Time   `json:"updated_at"`

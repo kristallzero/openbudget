@@ -260,6 +260,10 @@ export async function getAccount(): Promise<Account> {
 }
 
 export async function updateAccount(body: AccountUpdate, source: Account): Promise<Account> {
+  return (await saveAccountSettings(body, source)).account;
+}
+
+export async function saveAccountSettings(body: AccountUpdate, source: Account): Promise<{ account: Account; sessionRevoked: boolean }> {
   const generation = serverGeneration;
   const version = accountTags.get(source);
   const expectedTag = version?.generation === generation ? version.tag : undefined;
@@ -272,7 +276,15 @@ export async function updateAccount(body: AccountUpdate, source: Account): Promi
   requireCurrentGeneration(generation);
   const account = readAccount(result, generation);
   pendingAccountWrite = undefined;
-  return account;
+  const sessionRevoked = result.response.headers.get("X-Session-Revoked") === "true";
+  if (sessionRevoked) {
+    serverGeneration++;
+    refreshAllowed = false;
+    rememberToken(undefined);
+    pendingCategoryKeys.clear();
+    window.dispatchEvent(new Event("openbudget:session-revoked"));
+  }
+  return { account, sessionRevoked };
 }
 
 export type CategoryTree = components["schemas"]["CategoryTree"];

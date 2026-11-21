@@ -16,9 +16,9 @@ import (
 func (a *API) auth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")
-		id, err := a.service.UserID(token)
+		id, err := a.service.UserID(c.Request.Context(), token)
 		if err != nil {
-			fail(c, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication is required.")
+			failError(c, err)
 			c.Abort()
 			return
 		}

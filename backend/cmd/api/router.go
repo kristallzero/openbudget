@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 
@@ -23,7 +24,12 @@ func newRouter(cfg config.Config, healthHandler *handlers.HealthHandler, apiHand
 		return nil, err
 	}
 	binding.EnableDecoderDisallowUnknownFields = true
-	router.Use(gin.LoggerWithWriter(os.Stdout), gin.Recovery(), requestBodyLimitWithImports(1<<20, cfg.ImportMaxBytes), cors(cfg.WebOrigin), authOrigin(cfg.WebOrigin))
+	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{
+		Output: os.Stdout,
+		Formatter: func(p gin.LogFormatterParams) string {
+			return fmt.Sprintf("%s %s %d %s\n", p.Method, p.Request.URL.EscapedPath(), p.StatusCode, p.Latency)
+		},
+	}), gin.Recovery(), cors(cfg.WebOrigin), requestBodyLimitWithImports(1<<20, cfg.ImportMaxBytes), authOrigin(cfg.WebOrigin))
 	router.GET("/health/live", healthHandler.Live)
 	router.GET("/health/ready", healthHandler.Ready)
 	apiHandler.Register(router.Group("/api/v1"))
@@ -42,7 +48,7 @@ func cors(origin string) gin.HandlerFunc {
 		c.Header("Access-Control-Allow-Origin", origin)
 		c.Header("Access-Control-Allow-Credentials", "true")
 		c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, If-None-Match, Idempotency-Key")
-		c.Header("Access-Control-Expose-Headers", "ETag, Content-Disposition")
+		c.Header("Access-Control-Expose-Headers", "ETag, Content-Disposition, Retry-After, X-Session-Revoked")
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 		if c.Request.Method == http.MethodOptions {
 			c.Status(http.StatusNoContent)
@@ -72,6 +78,12 @@ func requestBodyLimitWithImports(defaultBytes, importBytes int64) gin.HandlerFun
 		limit := defaultBytes
 		if c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/v1/imports" {
 			limit = importBytes
+			if c.Request.ContentLength > limit {
+				c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, gin.H{
+					"error": gin.H{"code": "REQUEST_TOO_LARGE", "message": "Import exceeds the configured size limit."},
+				})
+				return
+			}
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 		c.Next()

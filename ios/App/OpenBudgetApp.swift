@@ -88,7 +88,8 @@ private struct BudgetHome: View {
                     .tag(BudgetTab.transactions)
 
                     NavigationStack {
-                        BudgetSettings(budget: budget, ledger: ledger, copy: copy, accountAction: showAccount)
+                        BudgetSettings(budget: budget, ledger: ledger, copy: copy, accountAction: showAccount,
+                                       signInAgain: { accountPage = .signIn })
                             .navigationTitle(copy("Settings", "Настройки"))
                             .budgetInlineTitle()
                     }

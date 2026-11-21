@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +21,41 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(AndroidJUnit4::class)
 class BudgetSyncTest {
+    @Test
+    fun emailChangeSendsCurrentPasswordAndKeepsUnsyncedEditsForSignIn() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = context.cacheDir.resolve("credentials-test-" + UUID.randomUUID())
+        check(directory.mkdir())
+        val local = object : ContextWrapper(context) { override fun getNoBackupFilesDir(): File = directory }
+        val storage = BudgetStorage(local)
+        val http = BudgetHttp(allowLocalCleartext = true)
+        try {
+            SyncFixture().use { fixture ->
+                val repository = BudgetRepository(storage, http)
+                repository.signIn(fixture.address, "mobile@example.test", "fixture-password")
+                repository.saveCategory("Pending category", "expense")
+                assertFalse(repository.updateCredentials("MOBILE@example.test", null, null))
+                val missing = runCatching { repository.updateCredentials("updated@example.test", null, null) }
+                assertTrue(missing.exceptionOrNull() is IllegalArgumentException)
+                assertFalse(fixture.requests.contains("PATCH /api/v1/account"))
+
+                assertTrue(repository.updateCredentials(" UPDATED@example.test ", "fixture-password", null))
+                assertEquals("updated@example.test", repository.state.value.account.email)
+                assertEquals(SyncStatus.SIGN_IN_REQUIRED, repository.state.value.syncStatus)
+                assertEquals(1, repository.state.value.pending)
+
+                val reopened = BudgetRepository(storage, http)
+                reopened.open()
+                reopened.sync()
+                assertEquals(SyncStatus.SIGN_IN_REQUIRED, reopened.state.value.syncStatus)
+                assertEquals("Pending category", reopened.state.value.categories.single().name)
+                assertFalse(fixture.requests.contains("POST /api/v1/auth/refresh"))
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test
     fun linkedQueueSurvivesRestartAndIncrementalPullRemapsLocalDependencies() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -153,7 +189,12 @@ private class SyncFixture : AutoCloseable {
                 if (headers["cookie"] != "refresh_token=first") return invalid
                 ok(jsonObject("access_token" to "two"), mapOf("Set-Cookie" to "refresh_token=next; Path=/api/v1/auth; HttpOnly"))
             }
-            "/account" -> ok(jsonObject("id" to 1L, "email" to "mobile@example.test",
+            "/account" -> if (verb == "PATCH") {
+                if (request.optString("email") != "updated@example.test" ||
+                    request.optString("current_password") != "fixture-password") return invalid
+                ok(jsonObject("id" to 1L, "email" to "updated@example.test", "preferences" to defaultPreferences()),
+                    mapOf("ETag" to "\"account-1-2\"", "X-Session-Revoked" to "true"))
+            } else ok(jsonObject("id" to 1L, "email" to "mobile@example.test",
                 "preferences" to defaultPreferences()), mapOf("ETag" to "\"account-1-1\""))
             "/sync/changes" -> {
                 val after = Regex("after=([0-9]+)").find(path)?.groupValues?.get(1)?.toInt() ?: changes.size

@@ -17,6 +17,8 @@ type API struct {
 	ImportMaxRows  int
 	logger         *slog.Logger
 	authLimiter    gin.HandlerFunc
+	loginGuard     *loginGuard
+	importUpload   chan struct{}
 }
 
 func NewAPI(service *services.Service, production bool, sameSite string, logger *slog.Logger) *API {
@@ -30,5 +32,7 @@ func NewAPI(service *services.Service, production bool, sameSite string, logger 
 		cookieSameSite: policy,
 		logger:         logger,
 		authLimiter:    newRateLimiter(20, time.Minute),
+		loginGuard:     newLoginGuard(),
+		importUpload:   make(chan struct{}, 1),
 	}
 }

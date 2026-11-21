@@ -54,16 +54,20 @@ func newProductHTTPWithExchange(t *testing.T, rates *exchange.Client) *productHT
 	repo := repositories.New(pool)
 	svc := services.NewWithExchange(repo, "http-acceptance-synthetic-secret-at-least-32-characters", rates)
 	api := handlers.NewAPI(svc, false, "lax", slog.New(slog.NewTextHandler(io.Discard, nil)))
-	api.ImportMaxBytes = 10 << 20
-	api.ImportMaxRows = 10000
-	router, err := newRouter(config.Config{Environment: "test", WebOrigin: "http://localhost:5173", ImportMaxBytes: 10 << 20}, handlers.NewHealthHandler(services.NewHealthService(repo)), api)
+	api.ImportMaxBytes = config.MaxImportBytes
+	api.ImportMaxRows = config.MaxImportRows
+	router, err := newRouter(config.Config{Environment: "test", WebOrigin: "http://localhost:5173", ImportMaxBytes: config.MaxImportBytes}, handlers.NewHealthHandler(services.NewHealthService(repo)), api)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := &productHTTP{t: t, router: router}
 	email := fmt.Sprintf("http-acceptance-%d@example.test", time.Now().UnixNano())
-	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE email=$1`, email) })
 	response := h.request("POST", "/api/v1/auth/register", map[string]any{"email": email, "password": "Acceptance2026", "timezone": "Europe/Istanbul"}, nil, 201)
+	var userID int64
+	if err = pool.QueryRow(context.Background(), `SELECT id FROM users WHERE email=$1`, email).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1`, userID) })
 	var tokens struct {
 		Access string `json:"access_token"`
 	}
@@ -407,11 +411,11 @@ func TestProductHTTPPortableUploadFormatsAndLimits(t *testing.T) {
 	// The default limits must be enforced at the HTTP boundary, including an
 	// exact-byte upload and a one-byte overflow before a job can be created.
 	const header = "description\n"
-	boundary := []byte(header + strings.Repeat("x", (10<<20)-len(header)-1) + "\n")
+	boundary := []byte(header + strings.Repeat("x", config.MaxImportBytes-len(header)-1) + "\n")
 	h.request("POST", "/api/v1/imports?format=csv", boundary, nil, 201)
 	h.request("POST", "/api/v1/imports?format=csv", append(boundary, 'x'), nil, 413)
-	h.request("POST", "/api/v1/imports?format=csv", []byte("amount\n"+strings.Repeat("1\n", 10000)), nil, 201)
-	h.request("POST", "/api/v1/imports?format=csv", []byte("amount\n"+strings.Repeat("1\n", 10001)), nil, 400)
+	h.request("POST", "/api/v1/imports?format=csv", []byte("amount\n"+strings.Repeat("1\n", config.MaxImportRows)), nil, 201)
+	h.request("POST", "/api/v1/imports?format=csv", []byte("amount\n"+strings.Repeat("1\n", config.MaxImportRows+1)), nil, 400)
 }
 
 func TestProductHTTPValidationAndAccountIsolation(t *testing.T) {
@@ -462,4 +466,82 @@ func TestProductHTTPValidationAndAccountIsolation(t *testing.T) {
 	if unchanged.Amount != "1.00" || unchanged.ETag != record.ETag {
 		t.Fatal("foreign or invalid request mutated transaction")
 	}
+}
+
+func TestCredentialChangeRevokesAccessAndRefreshSessions(t *testing.T) {
+	h := newProductHTTP(t)
+	const accountPath = "/api/v1/account"
+	const loginPath = "/api/v1/auth/login"
+	const refreshPath = "/api/v1/auth/refresh"
+
+	var account models.User
+	current := h.request("GET", accountPath, nil, nil, 200)
+	decodeHTTP(t, current, &account)
+	newEmail := "changed-" + account.Email
+	credentials := map[string]any{"email": account.Email, "password": "Acceptance2026"}
+	login := func() (string, string) {
+		t.Helper()
+		response := h.request("POST", loginPath, credentials, nil, 200)
+		var tokens struct {
+			Access string `json:"access_token"`
+		}
+		decodeHTTP(t, response, &tokens)
+		for _, cookie := range response.Result().Cookies() {
+			if cookie.Name == "refresh_token" && cookie.Value != "" {
+				return tokens.Access, cookie.Value
+			}
+		}
+		t.Fatal("missing refresh cookie")
+		return "", ""
+	}
+	checkRevoked := func(access, refresh string) {
+		t.Helper()
+		h.request("GET", accountPath, nil, map[string]string{"Authorization": "Bearer " + access}, 401)
+		h.request("POST", refreshPath, nil, map[string]string{"Cookie": "refresh_token=" + refresh}, 401)
+	}
+	checkSignal := func(response *httptest.ResponseRecorder) {
+		t.Helper()
+		if response.Header().Get("X-Session-Revoked") != "true" {
+			t.Fatal("missing revocation header")
+		}
+		for _, cookie := range response.Result().Cookies() {
+			if cookie.Name == "refresh_token" && cookie.MaxAge < 0 {
+				return
+			}
+		}
+		t.Fatal("revoked refresh cookie was not cleared")
+	}
+
+	firstAccess, firstRefresh := login()
+	secondAccess, secondRefresh := login()
+	current = h.request("PATCH", accountPath, map[string]any{
+		"email": strings.ToUpper(account.Email), "preferences": map[string]any{"theme": "dark"},
+	}, map[string]string{"If-Match": current.Header().Get("ETag")}, 200)
+	if current.Header().Get("X-Session-Revoked") != "" {
+		t.Fatal("preferences-only update revoked sessions")
+	}
+	tag := map[string]string{"If-Match": current.Header().Get("ETag")}
+	h.request("PATCH", accountPath, map[string]any{"email": newEmail}, tag, 400)
+	h.request("PATCH", accountPath, map[string]any{"email": newEmail, "current_password": "Incorrect2026"}, tag, 400)
+	h.request("GET", accountPath, nil, map[string]string{"Authorization": "Bearer " + firstAccess}, 200)
+	checkSignal(h.request("PATCH", accountPath, map[string]any{"email": newEmail, "current_password": credentials["password"]}, tag, 200))
+	checkRevoked(firstAccess, firstRefresh)
+	checkRevoked(secondAccess, secondRefresh)
+	h.request("GET", accountPath, nil, nil, 401)
+	h.request("POST", loginPath, credentials, nil, 401)
+
+	credentials["email"] = newEmail
+	h.token, firstRefresh = login()
+	firstAccess = h.token
+	secondAccess, secondRefresh = login()
+	current = h.request("GET", accountPath, nil, nil, 200)
+	const newPassword = "Updated2026"
+	checkSignal(h.request("PATCH", accountPath, map[string]any{"new_password": newPassword, "current_password": credentials["password"]},
+		map[string]string{"If-Match": current.Header().Get("ETag")}, 200))
+	checkRevoked(firstAccess, firstRefresh)
+	checkRevoked(secondAccess, secondRefresh)
+	h.request("POST", loginPath, credentials, nil, 401)
+	credentials["password"] = newPassword
+	h.token, _ = login()
+	h.request("GET", accountPath, nil, nil, 200)
 }

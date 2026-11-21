@@ -69,7 +69,12 @@ func randomToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(bytes), err
 }
 
-func (s *Service) accessToken(userID int64) (string, error) {
+type accessClaims struct {
+	jwt.RegisteredClaims
+	SessionID int64 `json:"sid"`
+}
+
+func (s *Service) accessToken(userID, sessionID int64) (string, error) {
 	now := time.Now()
 	claims := jwt.RegisteredClaims{
 		Issuer:    "openbudget",
@@ -78,11 +83,11 @@ func (s *Service) accessToken(userID int64) (string, error) {
 		IssuedAt:  jwt.NewNumericDate(now),
 		ExpiresAt: jwt.NewNumericDate(now.Add(15 * time.Minute)),
 	}
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims{RegisteredClaims: claims, SessionID: sessionID}).SignedString(s.secret)
 }
 
-func (s *Service) UserID(tokenValue string) (int64, error) {
-	claims := &jwt.RegisteredClaims{}
+func (s *Service) UserID(ctx context.Context, tokenValue string) (int64, error) {
+	claims := &accessClaims{}
 	token, err := jwt.ParseWithClaims(
 		tokenValue,
 		claims,
@@ -98,11 +103,18 @@ func (s *Service) UserID(tokenValue string) (int64, error) {
 		jwt.WithExpirationRequired(),
 	)
 	if err != nil || !token.Valid {
-		return 0, fmt.Errorf("invalid token")
+		return 0, apperrors.New(apperrors.Unauthorized, "Authentication is required.")
 	}
 	userID, err := strconv.ParseInt(claims.Subject, 10, 64)
-	if err != nil || userID < 1 {
-		return 0, fmt.Errorf("invalid token subject")
+	if err != nil || userID < 1 || claims.SessionID < 1 {
+		return 0, apperrors.New(apperrors.Unauthorized, "Authentication is required.")
+	}
+	active, err := s.repo.ActiveSession(ctx, userID, claims.SessionID)
+	if err != nil {
+		return 0, translateStoreError(err, "Session")
+	}
+	if !active {
+		return 0, apperrors.New(apperrors.Unauthorized, "Authentication is required.")
 	}
 	return userID, nil
 }
@@ -126,11 +138,11 @@ func (s *Service) Register(ctx context.Context, request models.RegisterRequest) 
 	if err != nil {
 		return models.User{}, "", "", err
 	}
-	user, err := s.repo.CreateUserWithSession(ctx, request.Email, hash, refresh, timezone, time.Now().Add(30*24*time.Hour))
+	user, sessionID, err := s.repo.CreateUserWithSession(ctx, request.Email, hash, refresh, timezone, time.Now().Add(30*24*time.Hour))
 	if err != nil {
 		return user, "", "", translateStoreError(err, "Account")
 	}
-	access, err := s.accessToken(user.ID)
+	access, err := s.accessToken(user.ID, sessionID)
 	return user, access, refresh, err
 }
 
@@ -151,17 +163,18 @@ func (s *Service) Login(ctx context.Context, request models.LoginRequest) (model
 	if !checkPassword(request.Password, hash) {
 		return models.User{}, "", "", apperrors.New(apperrors.Unauthorized, "Invalid email or password.")
 	}
-	access, err := s.accessToken(user.ID)
+	refresh, err := randomToken()
 	if err != nil {
 		return user, "", "", err
 	}
-	refresh, err := randomToken()
-	if err == nil {
-		err = s.repo.CreateSession(ctx, user.ID, refresh, time.Now().Add(30*24*time.Hour))
+	sessionID, err := s.repo.CreateSession(ctx, user.ID, user.Email, hash, refresh, time.Now().Add(30*24*time.Hour))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return user, "", "", apperrors.New(apperrors.Unauthorized, "Invalid email or password.")
 	}
 	if err != nil {
-		err = translateStoreError(err, "Session")
+		return user, "", "", translateStoreError(err, "Session")
 	}
+	access, err := s.accessToken(user.ID, sessionID)
 	return user, access, refresh, err
 }
 
@@ -170,14 +183,14 @@ func (s *Service) Refresh(ctx context.Context, token string) (string, string, er
 	if err != nil {
 		return "", "", err
 	}
-	userID, err := s.repo.RotateSession(ctx, token, refresh, time.Now().Add(30*24*time.Hour))
+	userID, sessionID, err := s.repo.RotateSession(ctx, token, refresh, time.Now().Add(30*24*time.Hour))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", "", apperrors.Wrap(apperrors.Unauthorized, "Refresh token is invalid.", err)
 		}
 		return "", "", translateStoreError(err, "Session")
 	}
-	access, err := s.accessToken(userID)
+	access, err := s.accessToken(userID, sessionID)
 	return access, refresh, err
 }
 

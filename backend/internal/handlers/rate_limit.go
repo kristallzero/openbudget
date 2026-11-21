@@ -39,17 +39,22 @@ func newRateLimiter(limit int, window time.Duration) gin.HandlerFunc {
 		entry.count++
 		windows[host] = entry
 		remaining := limit - entry.count
-		resetAfter := max(1, int((window - now.Sub(entry.started)).Seconds()))
+		resetAfter := window - now.Sub(entry.started)
 		mu.Unlock()
 
 		c.Header("X-RateLimit-Limit", strconv.Itoa(limit))
 		c.Header("X-RateLimit-Remaining", strconv.Itoa(max(0, remaining)))
 		if entry.count > limit {
-			c.Header("Retry-After", strconv.Itoa(resetAfter))
-			fail(c, http.StatusTooManyRequests, "RATE_LIMITED", "Too many authentication requests. Try again later.")
-			c.Abort()
+			rateLimited(c, resetAfter, "Too many authentication requests. Try again later.")
 			return
 		}
 		c.Next()
 	}
+}
+
+func rateLimited(c *gin.Context, retry time.Duration, message string) {
+	seconds := max(1, int((retry+time.Second-1)/time.Second))
+	c.Header("Retry-After", strconv.Itoa(seconds))
+	fail(c, http.StatusTooManyRequests, "RATE_LIMITED", message)
+	c.Abort()
 }

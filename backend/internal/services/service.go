@@ -13,10 +13,11 @@ import (
 )
 
 type AuthStore interface {
-	CreateUserWithSession(context.Context, string, string, string, string, time.Time) (models.User, error)
+	CreateUserWithSession(context.Context, string, string, string, string, time.Time) (models.User, int64, error)
 	UserByEmail(context.Context, string) (models.User, string, error)
-	CreateSession(context.Context, int64, string, time.Time) error
-	RotateSession(context.Context, string, string, time.Time) (int64, error)
+	CreateSession(context.Context, int64, string, string, string, time.Time) (int64, error)
+	RotateSession(context.Context, string, string, time.Time) (int64, int64, error)
+	ActiveSession(context.Context, int64, int64) (bool, error)
 	RevokeSession(context.Context, string) error
 }
 

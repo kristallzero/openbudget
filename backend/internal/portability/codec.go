@@ -82,8 +82,17 @@ func Read(ctx context.Context, format Format, input io.Reader, opts Options) (Ta
 	if err != nil {
 		return Table{}, err
 	}
+	return ReadBytes(ctx, format, data, opts)
+}
+
+// ReadBytes processes an already bounded upload without copying its raw bytes.
+func ReadBytes(ctx context.Context, format Format, data []byte, opts Options) (Table, error) {
+	l := opts.Limits.defaults()
 	if int64(len(data)) > l.MaxBytes {
 		return Table{}, ErrSize
+	}
+	if err := ctx.Err(); err != nil {
+		return Table{}, err
 	}
 	switch format {
 	case CSV, TSV:

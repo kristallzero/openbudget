@@ -5,6 +5,7 @@ info:
   description: >-
     Authoritative OpenBudget API contract. Health endpoints are implemented;
     versioned product endpoints describe implemented 0.1.0 behaviour.
+    Reverse proxies may reject excessive API requests with HTTP 429 and a Retry-After header.
   license:
     name: AGPL-3.0-or-later
     identifier: AGPL-3.0-or-later
@@ -57,10 +58,13 @@ paths:
       tags: [Authentication]
       operationId: login
       summary: Log in
-      description: Issues an access token and sets the refresh-token cookie. Native HTTP clients use a persistent cookie store scoped to the configured HTTPS server.
+      description: >-
+        Issues an access token and sets the refresh-token cookie. Native HTTP clients use a persistent cookie store scoped to the configured HTTPS server.
+        Five failed sign-in attempts from one IP within ten minutes block new sign-in attempts from that IP for fifteen minutes.
       requestBody: {$ref: '#/components/requestBodies/Login'}
       responses:
         '200': {$ref: '#/components/responses/Token'}
+        '429': {$ref: '#/components/responses/RateLimited'}
         default: {$ref: '#/components/responses/Error'}
   /auth/refresh:
     post:
@@ -99,12 +103,20 @@ paths:
       tags: [Account]
       operationId: updateAccount
       summary: Update account and preferences
+      description: Changing the email or password requires the current password. A successful credential change revokes all sessions for the account.
       parameters:
         - {name: If-Match, in: header, required: true, schema: {type: string}, description: Opaque ETag returned by GET or PATCH.}
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}, description: Reuse for an identical retry.}
       requestBody: {$ref: '#/components/requestBodies/UpdateAccount'}
       responses:
-        '200': {$ref: '#/components/responses/Account'}
+        '200':
+          description: Updated account.
+          headers:
+            ETag: {schema: {type: string}, description: Opaque account revision.}
+            X-Session-Revoked: {schema: {type: string, const: 'true'}, description: Present when the update revokes sessions. Sign in again.}
+          content: {application/json: {schema: {$ref: '#/components/schemas/Account'}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
         '412': {$ref: '#/components/responses/Error'}
         '428': {$ref: '#/components/responses/Error'}
@@ -214,7 +226,7 @@ paths:
       tags: [Records]
       operationId: createImport
       summary: Upload a file for mapping and preview
-      description: Upload raw file bytes. Default configurable limits are 10 MiB and 10000 data rows. A workbook with multiple sheets requires sheet selection.
+      description: Upload raw file bytes. Limits are 5 MiB, 5000 data rows and 32 MiB of uncompressed XLSX data. The server can set lower byte and row limits. A workbook with multiple sheets requires sheet selection.
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
         - {name: format, in: query, required: true, schema: {type: string, enum: [csv, tsv, xlsx]}}
@@ -223,6 +235,8 @@ paths:
       responses:
         '201': {$ref: '#/components/responses/ImportJob'}
         '400': {description: Invalid file or sheet selection required., content: {application/json: {schema: {$ref: '#/components/schemas/ImportError'}}}}
+        '413': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
         default: {$ref: '#/components/responses/Error'}
   /imports/status:
     get:
@@ -642,6 +656,11 @@ components:
       {description: Category totals., content: {application/json: {schema: {$ref: '#/components/schemas/CategoryBreakdown'}}}}
     TimeSeries:
       {description: Period totals., content: {application/json: {schema: {$ref: '#/components/schemas/TimeSeries'}}}}
+    RateLimited:
+      description: The request exceeded a rate limit or sign-in is temporarily blocked for this IP.
+      headers:
+        Retry-After: {description: Seconds before retrying., schema: {type: integer, minimum: 1}}
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
     Error:
       {description: Request failed., content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
   schemas:

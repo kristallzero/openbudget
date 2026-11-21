@@ -66,7 +66,7 @@ export interface paths {
         put?: never;
         /**
          * Log in
-         * @description Issues an access token and sets the refresh-token cookie. Native HTTP clients use a persistent cookie store scoped to the configured HTTPS server.
+         * @description Issues an access token and sets the refresh-token cookie. Native HTTP clients use a persistent cookie store scoped to the configured HTTPS server. Five failed sign-in attempts from one IP within ten minutes block new sign-in attempts from that IP for fifteen minutes.
          */
         post: operations["login"];
         delete?: never;
@@ -126,7 +126,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update account and preferences */
+        /**
+         * Update account and preferences
+         * @description Changing the email or password requires the current password. A successful credential change revokes all sessions for the account.
+         */
         patch: operations["updateAccount"];
         trace?: never;
     };
@@ -247,7 +250,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a file for mapping and preview
-         * @description Upload raw file bytes. Default configurable limits are 10 MiB and 10000 data rows. A workbook with multiple sheets requires sheet selection.
+         * @description Upload raw file bytes. Limits are 5 MiB, 5000 data rows and 32 MiB of uncompressed XLSX data. The server can set lower byte and row limits. A workbook with multiple sheets requires sheet selection.
          */
         post: operations["createImport"];
         delete?: never;
@@ -1227,6 +1230,17 @@ export interface components {
                 "application/json": components["schemas"]["TimeSeries"];
             };
         };
+        /** @description The request exceeded a rate limit or sign-in is temporarily blocked for this IP. */
+        RateLimited: {
+            headers: {
+                /** @description Seconds before retrying. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
         /** @description Request failed. */
         Error: {
             headers: {
@@ -1355,6 +1369,7 @@ export interface operations {
         requestBody: components["requestBodies"]["Login"];
         responses: {
             200: components["responses"]["Token"];
+            429: components["responses"]["RateLimited"];
             default: components["responses"]["Error"];
         };
     };
@@ -1429,7 +1444,21 @@ export interface operations {
         };
         requestBody: components["requestBodies"]["UpdateAccount"];
         responses: {
-            200: components["responses"]["Account"];
+            /** @description Updated account. */
+            200: {
+                headers: {
+                    /** @description Opaque account revision. */
+                    ETag?: string;
+                    /** @description Present when the update revokes sessions. Sign in again. */
+                    "X-Session-Revoked"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
             409: components["responses"]["Error"];
             412: components["responses"]["Error"];
             428: components["responses"]["Error"];
@@ -1652,6 +1681,8 @@ export interface operations {
                     "application/json": components["schemas"]["ImportError"];
                 };
             };
+            413: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

@@ -33,33 +33,42 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 
 @Composable
 internal fun SignInScreen(
     state: BudgetState,
     busy: Boolean,
+    credentialsChanged: Boolean = false,
     onSubmit: (String, String, String, Boolean) -> Unit,
 ) {
     val t = LocalBudgetCopy.current
-    var server by rememberSaveable { mutableStateOf(state.server) }
-    var email by rememberSaveable { mutableStateOf(state.account.email) }
+    var server by rememberSaveable(state.server) { mutableStateOf(state.server) }
+    var email by rememberSaveable(state.account.email) { mutableStateOf(state.account.email) }
     var password by remember { mutableStateOf("") }
     var register by rememberSaveable { mutableStateOf(false) }
+    var editingServer by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().testTag("sign-in-screen").verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         BudgetPanel {
             SectionTitle(if (register) t("Create an account", "Создать аккаунт") else t("Sign in to sync", "Войдите для синхронизации"))
-            BudgetField(server, { server = it }, t("Server address", "Адрес сервера"), "server-url",
-                options = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            if (credentialsChanged) {
+                MutedText(t("Account details changed. Sign in again to continue syncing.",
+                    "Данные аккаунта изменены. Войдите снова, чтобы продолжить синхронизацию."))
+            }
             BudgetField(email, { email = it }, t("Email", "Электронная почта"), "account-email",
                 options = KeyboardOptions(keyboardType = KeyboardType.Email))
             BudgetField(password, { password = it }, t("Password", "Пароль"), "account-password",
                 options = KeyboardOptions(keyboardType = KeyboardType.Password), transformation = PasswordVisualTransformation())
+            TextButton(onClick = { editingServer = true }, enabled = !busy, modifier = Modifier.testTag("custom-server")) {
+                Text(t("Custom server", "Другой сервер"))
+            }
+            if (server != DEFAULT_SERVER) MutedText(server, Modifier.testTag("selected-server"))
             Button(
-                onClick = { onSubmit(server.trim(), email.trim(), password, register) },
-                enabled = !busy && server.isNotBlank() && email.isNotBlank() && password.isNotBlank(),
+                onClick = { onSubmit(server, email.trim(), password, register) },
+                enabled = !busy && email.isNotBlank() && password.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().testTag("submit-sign-in"),
             ) {
                 Text(if (busy) t("Connecting…", "Подключение…")
@@ -70,6 +79,52 @@ internal fun SignInScreen(
             }
         }
     }
+    if (editingServer) {
+        CustomServerDialog(server, onDismiss = { editingServer = false }) { selection ->
+            if (selection != server) {
+                server = selection
+                email = ""
+                password = ""
+            }
+            editingServer = false
+        }
+    }
+}
+
+@Composable
+private fun CustomServerDialog(server: String, onDismiss: () -> Unit, onApply: (String) -> Unit) {
+    val t = LocalBudgetCopy.current
+    var draft by rememberSaveable { mutableStateOf(server) }
+    var invalid by rememberSaveable { mutableStateOf(false) }
+    val invalidAddress = if (BuildConfig.DEBUG) {
+        t("Enter an HTTPS address, or use HTTP for localhost.", "Укажите HTTPS-адрес. HTTP доступен для localhost.")
+    } else {
+        t("Enter an HTTPS server address.", "Укажите HTTPS-адрес сервера.")
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(t("Custom server", "Свой сервер")) },
+        text = {
+            Column {
+                BudgetField(draft, { draft = it; invalid = false }, t("Server address", "Адрес сервера"), "server-url",
+                    options = KeyboardOptions(keyboardType = KeyboardType.Uri), isError = invalid,
+                    supportingText = invalidAddress.takeIf { invalid })
+                TextButton(onClick = { onApply(DEFAULT_SERVER) }, modifier = Modifier.testTag("default-server")) {
+                    Text(t("Use default server", "Использовать сервер по умолчанию"))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val normalized = runCatching { normalizeServer(draft) }.getOrNull()
+                if (normalized == null || !BuildConfig.DEBUG && !normalized.startsWith("https://")) invalid = true
+                else onApply(normalized)
+            }, modifier = Modifier.testTag("apply-server")) { Text(t("Use this server", "Использовать сервер")) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag("cancel-custom-server")) { Text(t("Cancel", "Отмена")) }
+        },
+    )
 }
 
 @Composable
@@ -219,7 +274,8 @@ internal fun SettingsScreen(
     onSignIn: () -> Unit,
     onSync: () -> Unit,
     launch: BudgetAction,
-    updateCredentials: suspend (String?, String?, String?) -> Unit,
+    updateCredentials: suspend (String?, String?, String?) -> Boolean,
+    onCredentialsChanged: () -> Unit,
 ) {
     val t = LocalBudgetCopy.current
     val current = state.account.preferences
@@ -290,11 +346,12 @@ internal fun SettingsScreen(
         var email by remember { mutableStateOf(state.account.email) }
         var currentPassword by remember { mutableStateOf("") }
         var newPassword by remember { mutableStateOf("") }
-        val changedAddress = email.trim() != state.account.email
+        val normalizedEmail = email.trim().lowercase(Locale.ROOT)
+        val changedAddress = normalizedEmail != state.account.email
         val passwordChange = newPassword.isNotBlank()
-        val validPasswordChange = !passwordChange || currentPassword.isNotBlank() &&
+        val validPasswordChange = !passwordChange ||
             newPassword.codePointCount(0, newPassword.length) in 8..128 &&
-            newPassword.any(Char::isLetter) && newPassword.any(Char::isDigit)
+            newPassword.any { it in 'a'..'z' || it in 'A'..'Z' } && newPassword.any { it in '0'..'9' }
         val online = state.syncStatus in setOf(SyncStatus.SYNCED, SyncStatus.CONFLICT)
         AlertDialog(
             onDismissRequest = { if (!busy) credentialsOpen = false },
@@ -305,7 +362,8 @@ internal fun SettingsScreen(
                     BudgetField(email, { email = it }, t("Email", "Электронная почта"), "change-account-email",
                         options = KeyboardOptions(keyboardType = KeyboardType.Email))
                     BudgetField(currentPassword, { currentPassword = it }, t("Current password", "Текущий пароль"), "current-account-password",
-                        options = KeyboardOptions(keyboardType = KeyboardType.Password), transformation = PasswordVisualTransformation())
+                        options = KeyboardOptions(keyboardType = KeyboardType.Password), transformation = PasswordVisualTransformation(),
+                        supportingText = t("Required to change your email or password.", "Требуется для смены почты или пароля."))
                     BudgetField(newPassword, { newPassword = it }, t("New password", "Новый пароль"), "new-account-password",
                         options = KeyboardOptions(keyboardType = KeyboardType.Password), transformation = PasswordVisualTransformation(),
                         supportingText = t("Leave empty to keep the current password.", "Оставьте пустым, чтобы сохранить текущий пароль."))
@@ -313,9 +371,11 @@ internal fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { launch {
-                    updateCredentials(email.trim().takeIf { changedAddress }, currentPassword.takeIf { passwordChange }, newPassword.takeIf { passwordChange })
+                    val revoked = updateCredentials(normalizedEmail.takeIf { changedAddress }, currentPassword, newPassword.takeIf { passwordChange })
                     credentialsOpen = false
-                } }, enabled = !busy && online && email.isNotBlank() && (changedAddress || passwordChange) && validPasswordChange,
+                    if (revoked) onCredentialsChanged()
+                } }, enabled = !busy && online && normalizedEmail.isNotBlank() && (changedAddress || passwordChange) &&
+                    currentPassword.isNotBlank() && validPasswordChange,
                     modifier = Modifier.testTag("save-account-details")) { Text(t("Save account details", "Сохранить данные")) }
             },
             dismissButton = { TextButton(onClick = { credentialsOpen = false }, enabled = !busy) { Text(t("Cancel", "Отмена")) } },

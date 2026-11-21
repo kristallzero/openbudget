@@ -100,6 +100,7 @@ private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
     var newType by rememberSaveable { mutableStateOf("expense") }
     var readyError by remember { mutableStateOf<String?>(null) }
     var syncOpen by rememberSaveable { mutableStateOf(false) }
+    var credentialsChanged by rememberSaveable { mutableStateOf(false) }
     var journalFilter by remember { mutableStateOf(JournalFilter()) }
     var ignoredMergeToken by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -269,6 +270,7 @@ private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
                             state, busy, onSave = { preferences -> launch { repository.updatePreferences(preferences) } },
                             onCurrency = openCurrency, onSignIn = openSignIn, onSync = { syncOpen = true },
                             launch = launch, updateCredentials = repository::updateCredentials,
+                            onCredentialsChanged = { credentialsChanged = true; openSignIn() },
                         )
                         AppPage.TRANSACTION -> TransactionEditor(
                             state, state.transactions.find { it.id == editingId }, newType, busy,
@@ -276,9 +278,10 @@ private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
                             onNewCategory = { name, type -> launch { repository.saveCategory(name, type) } },
                             onCancel = navigateBack,
                         )
-                        AppPage.SIGN_IN -> SignInScreen(state, busy) { server, email, password, register ->
+                        AppPage.SIGN_IN -> SignInScreen(state, busy, credentialsChanged) { server, email, password, register ->
                             launch {
                                 repository.signIn(server, email, password, register)
+                                credentialsChanged = false
                                 navigateBack()
                             }
                         }

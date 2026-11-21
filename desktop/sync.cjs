@@ -762,6 +762,11 @@ function createSync({ load, save, send, clearSession = async () => {}, fetchRate
         disconnected();
         return localRead(url, path, workspace);
       }
+      if (ok(response) && req.method === "PATCH" && path === "/account" && header(response, "x-session-revoked") === "true") {
+        await lock();
+        await clearSession(selectedOrigin);
+        return response;
+      }
       if (ok(response) && req.method !== "GET") requestSyncSoon();
       if (ok(response) && path === "/account") {
         const remote = { response, account: parse(response.body), etag: header(response, "etag") };

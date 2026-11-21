@@ -9,12 +9,12 @@ React Aria Components and an owned Material 3 Expressive UI kit. It supports
 English and Russian, light/dark themes, transactions, category trees,
 reporting, historical currency conversion and CSV/TSV/XLSX portability.
 See [verification results](docs/verification.md) for checks and remaining
-verification limits, and [ROADMAP.md](ROADMAP.md) for the delivery boundary. Native applications,
-account recovery, and device management are deferred.
+verification limits, and [ROADMAP.md](ROADMAP.md) for the delivery boundary.
+Account recovery and device management are deferred.
 
 ## Quick start
 
-Prerequisites: Go 1.27.1, Node.js 22 or newer, and npm.
+Prerequisites: Go 1.27.4, Node.js 22 or newer, and npm.
 
 ```sh
 cp .env.example .env
@@ -98,8 +98,13 @@ instructions](desktop/README.md) and [synchronization rules](docs/desktop-sync.m
 
 The native Kotlin and Compose app opens a local budget on first launch. It
 supports transactions, categories, reports and portable files offline. Sign
-in to sync with OpenBudget on the web and desktop. See the [Android build and
-run instructions](android/README.md) and the [delivery plan](docs/android-plan.md).
+in to sync with the same OpenBudget account across clients. See the [Android
+build and run instructions](android/README.md) and the [delivery plan](docs/android-plan.md).
+
+### iOS app
+
+The native SwiftUI app supports an offline budget and account sync. See the
+[iOS build and run instructions](ios/README.md).
 
 During `0.1.0-dev`, the API contract may change incompatibly. Apply the
 versioned database migrations when updating the server. API compatibility
@@ -114,8 +119,10 @@ Refresh cookies default to `COOKIE_SAME_SITE=lax`. For a cross-site browser
 installation, the explicit `none` option requires production mode and secure
 cookies.
 
-`IMPORT_MAX_BYTES` defaults to `10485760` (10 MiB), and `IMPORT_MAX_ROWS` to
-`10000` data rows. CSV, TSV and XLSX are supported; XLS is deferred. Imports
+The server accepts files up to 5 MiB and 5,000 data rows, with a 32 MiB
+uncompressed limit for XLSX and one concurrent upload per API process. Set
+`IMPORT_MAX_BYTES` and `IMPORT_MAX_ROWS` to lower limits as needed. CSV, TSV and
+XLSX are supported. Imports
 preview mapping, rejected rows and duplicate decisions before an explicit
 commit. Export can include the complete filtered collection or all transactions.
 
@@ -133,6 +140,31 @@ docker compose --profile app up --build
 The web container is available at `http://localhost:8088` and the API at
 `http://localhost:8080`. The supplied Nginx deployment configuration is a
 separate reverse-proxy starting point.
+
+### Private VPS
+
+On a host with Docker Compose, OpenSSL, and curl, run
+`./deployments/start-vps.sh` from the checkout. It creates local secrets,
+builds the images, runs migrations as the database owner, and starts the
+application. The API uses a separate PostgreSQL role, and the only published
+application port is the server's loopback port 8088. Back up the database
+volume and keep `.env.vps.local` private.
+
+Forward the port from a trusted computer with
+`ssh -N -L 127.0.0.1:8088:127.0.0.1:8088 user@server`, then open
+`http://localhost:8088`.
+
+For direct HTTPS access, use a domain that resolves to the host and run
+`./deployments/start-vps.sh budget.example.com`. Caddy publishes ports 80 and
+443, redirects HTTP to HTTPS, and obtains and renews the TLS certificate.
+Run the script with that domain again when updating the deployment.
+
+Nginx limits API traffic to 15 requests per second per client IP and 100 per
+second across the service, with bursts of 45 and 100 respectively. Excess
+requests return HTTP 429 with `Retry-After`. At sign-in, five invalid
+credentials responses from one IP within ten minutes pause sign-in from
+that IP for fifteen minutes. The API tracks those failures in memory and
+clears them on a successful sign-in.
 
 ## Project layout
 

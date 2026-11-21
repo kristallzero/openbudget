@@ -62,6 +62,32 @@ describe("server selection and account concurrency", () => {
     await authenticate("login", { email: "user@example.com", password: "password1" });
     expect((fetchMock.mock.calls[0][0] as Request).url).toBe("https://budget.example/api/v1/auth/login");
   });
+  it("discards the access token and skips refresh after the server revokes the session", async () => {
+    const account = { id: 1, email: "user@example.com" };
+    const replaced = { ...account, email: "next@example.com" };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ access_token: "token" }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(account), { headers: { "Content-Type": "application/json", ETag: '"v1"' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(replaced), {
+        headers: { "Content-Type": "application/json", ETag: '"v2"', "X-Session-Revoked": "true" },
+      }))
+      .mockImplementationOnce(async (request: Request) => {
+        expect(request.headers.has("Authorization")).toBe(false);
+        expect(request.headers.has("If-None-Match")).toBe(false);
+        return jsonResponse({ error: { code: "UNAUTHORIZED", message: "Revoked" } }, 401);
+      });
+    vi.stubGlobal("fetch", fetchMock);
+    const { authenticate, getAccount, saveAccountSettings } = await import("./client");
+    const base = await authenticate("login", { email: account.email, password: "oldpassword1" });
+    const onRevoked = vi.fn();
+    window.addEventListener("openbudget:session-revoked", onRevoked, { once: true });
+    await expect(saveAccountSettings({ email: replaced.email, current_password: "oldpassword1" }, base))
+      .resolves.toEqual({ account: replaced, sessionRevoked: true });
+    expect(onRevoked).toHaveBeenCalledOnce();
+    await expect(getAccount()).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
   it("sends the account ETag and retains the idempotency key on an identical retry", async () => {
     const account = { id: 1, email: "user@example.com" };
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(account), { headers: { "Content-Type": "application/json", ETag: '"v1"' } }))

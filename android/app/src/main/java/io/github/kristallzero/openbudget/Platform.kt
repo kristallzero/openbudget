@@ -20,7 +20,9 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-val DEFAULT_SERVER = if (BuildConfig.DEBUG) "http://127.0.0.1:8088" else "https://localhost:8088"
+val DEFAULT_SERVER = BuildConfig.CONFIGURED_SERVER.ifEmpty {
+    if (BuildConfig.DEBUG) "http://127.0.0.1:8088" else "https://localhost:8088"
+}
 
 private val loopback = setOf("localhost", "127.0.0.1", "[::1]", "::1")
 

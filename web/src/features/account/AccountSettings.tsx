@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
-import { APIError, getAccount, updateAccount } from "../../api/client";
+import { APIError, getAccount, saveAccountSettings } from "../../api/client";
 import type { Account } from "../../api/client";
 import { appVersion } from "../../components/UpdateNotice";
 import { currencyLabel } from "../budget/money";
@@ -17,7 +17,6 @@ const schema = z.object({
 }).superRefine((v, ctx) => {
   if (Array.from(v.current_password).length > 128) ctx.addIssue({ code: "custom", path: ["current_password"], message: "Use no more than 128 characters." });
   if (v.new_password && (Array.from(v.new_password).length < 8 || Array.from(v.new_password).length > 128 || !/[A-Za-z]/.test(v.new_password) || !/[0-9]/.test(v.new_password))) ctx.addIssue({ code: "custom", path: ["new_password"], message: "Use 8–128 characters with Latin letters and digits." });
-  if (v.new_password && !v.current_password) ctx.addIssue({ code: "custom", path: ["current_password"], message: "Enter your current password." });
 });
 type FormValues = z.infer<typeof schema>;
 function defaults(account: Account): FormValues { return { email: account.email, current_password: "", new_password: "", theme: account.preferences.theme, language: account.preferences.language, date_format: account.preferences.date_format, timezone: account.preferences.timezone }; }
@@ -30,8 +29,30 @@ export function AccountSettings({ account, onAccountChange, onSignOut, isBusy }:
 }) {
   const [draftBase, setDraftBase] = useState(account);
   const local = account.id < 0;
-  const form = useForm<FormValues>({ resolver: zodResolver(local ? schema.safeExtend({ email: schema.shape.email.or(z.literal("")) }) : schema), defaultValues: defaults(account) });
-  const update = useMutation({ mutationFn: (v: FormValues) => updateAccount({ ...(local ? {} : { email: v.email }), ...(v.new_password ? { current_password: v.current_password, new_password: v.new_password } : {}), preferences: { theme: v.theme, language: v.language, date_format: v.date_format, timezone: v.timezone } }, draftBase), onSuccess: (next) => { onAccountChange(next); setDraftBase(next); form.reset(defaults(next)); } });
+  const formSchema = (local ? schema.safeExtend({ email: schema.shape.email.or(z.literal("")) }) : schema)
+    .superRefine((values, context) => {
+      if (!local && (values.email.toLowerCase() !== draftBase.email.toLowerCase() || values.new_password) && !values.current_password) {
+        context.addIssue({ code: "custom", path: ["current_password"], message: "Enter your current password." });
+      }
+    });
+  const form = useForm<FormValues>({ resolver: zodResolver(formSchema), defaultValues: defaults(account) });
+  const update = useMutation({
+    mutationFn: (values: FormValues) => {
+      const emailChanged = !local && values.email.toLowerCase() !== draftBase.email.toLowerCase();
+      return saveAccountSettings({
+        ...(emailChanged ? { email: values.email } : {}),
+        ...(emailChanged || values.new_password ? { current_password: values.current_password } : {}),
+        ...(values.new_password ? { new_password: values.new_password } : {}),
+        preferences: { theme: values.theme, language: values.language, date_format: values.date_format, timezone: values.timezone },
+      }, draftBase);
+    },
+    onSuccess: ({ account: next, sessionRevoked }) => {
+      if (sessionRevoked) return;
+      onAccountChange(next);
+      setDraftBase(next);
+      form.reset(defaults(next));
+    },
+  });
   const reload = useMutation({ mutationFn: getAccount, onSuccess: (next) => { onAccountChange(next); setDraftBase(next); update.reset(); } });
   const ru = form.watch("language") === "ru";
   const t = (en: string, russian: string) => ru ? russian : en;

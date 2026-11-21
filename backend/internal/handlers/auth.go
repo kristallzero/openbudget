@@ -42,7 +42,7 @@ func (a *API) register(c *gin.Context) {
 	if !bindJSON(c, &request, "Invalid registration request.") {
 		return
 	}
-	_, access, refresh, err := a.service.Register(c, request)
+	_, access, refresh, err := a.service.Register(c.Request.Context(), request)
 	if err != nil {
 		failError(c, err)
 		return
@@ -55,7 +55,7 @@ func (a *API) login(c *gin.Context) {
 	if !bindJSON(c, &request, "Invalid login request.") {
 		return
 	}
-	_, access, refresh, err := a.service.Login(c, request)
+	_, access, refresh, err := a.service.Login(c.Request.Context(), request)
 	if err != nil {
 		failError(c, err)
 		return
@@ -69,7 +69,7 @@ func (a *API) refresh(c *gin.Context) {
 		fail(c, http.StatusUnauthorized, "UNAUTHORIZED", "Refresh token is missing.")
 		return
 	}
-	access, next, err := a.service.Refresh(c, token)
+	access, next, err := a.service.Refresh(c.Request.Context(), token)
 	if err != nil {
 		failError(c, err)
 		return
@@ -77,15 +77,19 @@ func (a *API) refresh(c *gin.Context) {
 	a.tokens(c, http.StatusOK, access, next)
 }
 
+func (a *API) clearRefreshCookie(c *gin.Context) {
+	c.SetSameSite(a.cookieSameSite)
+	c.SetCookie("refresh_token", "", -1, "/api/v1/auth", "", a.secureCookies, true)
+}
+
 func (a *API) logout(c *gin.Context) {
 	if token, err := c.Cookie("refresh_token"); err == nil {
-		if err := a.service.Logout(c, token); err != nil {
+		if err := a.service.Logout(c.Request.Context(), token); err != nil {
 			a.logger.WarnContext(c.Request.Context(), "could not revoke refresh session", "error", err)
 			failError(c, err)
 			return
 		}
 	}
-	c.SetSameSite(a.cookieSameSite)
-	c.SetCookie("refresh_token", "", -1, "/api/v1/auth", "", a.secureCookies, true)
+	a.clearRefreshCookie(c)
 	c.Status(http.StatusNoContent)
 }

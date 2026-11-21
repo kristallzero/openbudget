@@ -1,0 +1,94 @@
+name: openbudget-vps
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: openbudget
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Required}
+      OPENBUDGET_MIGRATION_PASSWORD: ${POSTGRES_MIGRATION_PASSWORD:?Required}
+      OPENBUDGET_API_PASSWORD: ${POSTGRES_API_PASSWORD:?Required}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./deployments/init-postgres.sh:/docker-entrypoint-initdb.d/openbudget.sh:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - PGPASSWORD="$$OPENBUDGET_API_PASSWORD" psql -h 127.0.0.1 -d openbudget -U openbudget_api -qAtc 'SELECT 1'
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+    networks: [database]
+
+  migrate:
+    image: migrate/migrate:v4.18.3
+    profiles: [tools]
+    volumes:
+      - ./backend/migrations:/migrations:ro
+    command:
+      - -path
+      - /migrations
+      - -database
+      - postgres://openbudget_owner:${POSTGRES_MIGRATION_PASSWORD:?Required}@postgres:5432/openbudget?sslmode=disable
+      - up
+    networks: [database]
+
+  backend:
+    build: ./backend
+    environment:
+      APP_ENV: production
+      HTTP_PORT: 8080
+      DATABASE_URL: postgres://openbudget_api:${POSTGRES_API_PASSWORD:?Required}@postgres:5432/openbudget?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?Required}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:8088}
+      TRUSTED_PROXIES: 172.30.82.2
+      IMPORT_MAX_BYTES: ${IMPORT_MAX_BYTES:-5242880}
+      IMPORT_MAX_ROWS: ${IMPORT_MAX_ROWS:-5000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [database, frontend]
+
+  web:
+    build: ./web
+    depends_on: [backend]
+    volumes:
+      - ./deployments/nginx-trusted-proxy.conf:/etc/nginx/conf.d/openbudget-trusted-proxy.conf:ro
+    ports:
+      - "127.0.0.1:8088:80"
+    restart: unless-stopped
+    networks:
+      frontend:
+        ipv4_address: 172.30.82.2
+
+  tls:
+    image: caddy:2.11.9-alpine
+    profiles: [https]
+    environment:
+      OPENBUDGET_DOMAIN: ${OPENBUDGET_DOMAIN:-localhost}
+    depends_on: [web]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deployments/Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls-data:/data
+    restart: unless-stopped
+    networks:
+      frontend:
+        ipv4_address: 172.30.82.3
+
+networks:
+  database:
+    internal: true
+  frontend:
+    ipam:
+      config:
+        - subnet: 172.30.82.0/28
+          ip_range: 172.30.82.8/29
+
+volumes:
+  postgres-data:
+  tls-data:

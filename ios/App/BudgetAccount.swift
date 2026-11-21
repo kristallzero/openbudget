@@ -48,7 +48,9 @@ struct BudgetSignIn: View {
                 Text(registering ? copy("Create your OpenBudget account", "Создайте аккаунт OpenBudget")
                      : copy("Sign in to OpenBudget", "Войдите в OpenBudget"))
                     .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                Text(copy("Your budget on your server", "Ваш бюджет на вашем сервере"))
+                Text(workspace.status == .needsSignIn
+                     ? copy("Sign in again to continue syncing.", "Войдите снова, чтобы продолжить синхронизацию.")
+                     : copy("Your budget on your server", "Ваш бюджет на вашем сервере"))
                     .foregroundStyle(palette.muted)
                 BudgetOutlinedField(copy("Email", "Электронная почта")) {
                     emailField
@@ -420,6 +422,7 @@ struct BudgetAccountSettings: View {
     let account: BudgetServer.Account
     let workspace: BudgetWorkspace
     let copy: BudgetCopy
+    let signInAgain: () -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var email: String
     @State private var currentPassword = ""
@@ -427,12 +430,16 @@ struct BudgetAccountSettings: View {
     @State private var isSaving = false
     @State private var failure: String?
 
-    init(account: BudgetServer.Account, workspace: BudgetWorkspace, copy: BudgetCopy) {
+    init(account: BudgetServer.Account, workspace: BudgetWorkspace, copy: BudgetCopy, signInAgain: @escaping () -> Void) {
         self.account = account
         self.workspace = workspace
         self.copy = copy
+        self.signInAgain = signInAgain
         _email = State(initialValue: account.email)
     }
+
+    private var normalizedEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    private var emailChanged: Bool { normalizedEmail != account.email.lowercased() }
 
     var body: some View {
         let palette = BudgetPalette(dark: scheme == .dark)
@@ -444,6 +451,8 @@ struct BudgetAccountSettings: View {
                 SecureField(copy("Current password", "Текущий пароль"), text: $currentPassword)
                     .textContentType(.password)
             }
+            Text(copy("Required to change your email or password.", "Требуется для смены почты или пароля."))
+                .font(.caption).foregroundStyle(palette.muted)
             BudgetOutlinedField(copy("New password", "Новый пароль")) {
                 SecureField(copy("New password", "Новый пароль"), text: $newPassword)
                     .textContentType(.newPassword)
@@ -453,8 +462,8 @@ struct BudgetAccountSettings: View {
             if let failure { Text(failure).font(.footnote).foregroundStyle(palette.expense) }
             Button(copy("Save changes", "Сохранить изменения"), action: save)
                 .buttonStyle(BudgetButtonStyle())
-                .disabled(isSaving || (email == account.email && newPassword.isEmpty)
-                          || (!newPassword.isEmpty && currentPassword.isEmpty)
+                .disabled(isSaving || normalizedEmail.isEmpty || (!emailChanged && newPassword.isEmpty)
+                          || currentPassword.isEmpty
                           || workspace.status == .needsSignIn || workspace.status == .offline)
                 .accessibilityIdentifier("account-save-credentials")
         }
@@ -481,13 +490,14 @@ struct BudgetAccountSettings: View {
             defer { isSaving = false }
             do {
                 try await workspace.updateCredentials(
-                    email: email == account.email ? nil : email.trimmingCharacters(in: .whitespacesAndNewlines),
-                    currentPassword: currentPassword.isEmpty ? nil : currentPassword,
+                    email: emailChanged ? normalizedEmail : nil,
+                    currentPassword: currentPassword,
                     newPassword: newPassword.isEmpty ? nil : newPassword
                 )
                 email = workspace.account?.email ?? email
                 currentPassword = ""
                 newPassword = ""
+                if workspace.status == .needsSignIn { signInAgain() }
             } catch { failure = copy.accountError(error) }
         }
     }

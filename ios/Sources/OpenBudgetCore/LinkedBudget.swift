@@ -316,19 +316,21 @@ public final class BudgetWorkspace {
         }
         guard let tag = previous.etag else { throw BudgetServer.Failure.invalidResponse }
         var body: [String: String] = [:]
-        if let email = email?.trimmingCharacters(in: .whitespacesAndNewlines), email != previous.email { body["email"] = email }
-        if let newPassword, !newPassword.isEmpty {
-            guard let currentPassword, !currentPassword.isEmpty else { throw BudgetWorkspaceFailure.missingPassword }
-            body["new_password"] = newPassword
-            body["current_password"] = currentPassword
+        if let email = email?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           email != previous.email.lowercased() {
+            body["email"] = email
         }
+        if let newPassword, !newPassword.isEmpty { body["new_password"] = newPassword }
         guard !body.isEmpty else { return }
+        guard let currentPassword, !currentPassword.isEmpty else { throw BudgetWorkspaceFailure.missingPassword }
+        body["current_password"] = currentPassword
         let wire = BudgetWireMutation(method: "PATCH", path: "/account", body: try JSONEncoder().encode(body),
                                       key: UUID(), etag: tag, result: .account)
-        guard case let .account(updated) = try await server.write(wire, using: authenticated), var current = activeLink else {
+        guard case let .account(updated, sessionsRevoked) = try await server.write(wire, using: authenticated),
+              var current = activeLink else {
             throw BudgetServer.Failure.invalidResponse
         }
-        if current.snapshot.account.preferences.mainCurrency != updated.preferences.mainCurrency {
+        if !sessionsRevoked && current.snapshot.account.preferences.mainCurrency != updated.preferences.mainCurrency {
             let refreshed = try await server.update(current.snapshot, using: authenticated)
             // Local writes remain available while updating account settings.
             guard let latest = activeLink else { throw BudgetServer.Failure.wrongAccount }
@@ -340,6 +342,12 @@ public final class BudgetWorkspace {
         for index in current.pending.indices where current.pending[index].change.primary == .account &&
             current.pending[index].etag == tag && current.pending[index].prepared == nil && current.pending[index].issue == nil {
             current.pending[index].etag = updated.etag
+        }
+        if sessionsRevoked {
+            current.session = nil
+            connection = nil
+            status = .needsSignIn
+            lastError = nil
         }
         try store(current)
     }

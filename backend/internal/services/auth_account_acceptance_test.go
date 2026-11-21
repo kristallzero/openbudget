@@ -25,7 +25,7 @@ type accountAcceptanceStore struct {
 	newHash        *string
 }
 
-func (f *accountAcceptanceStore) CreateUserWithSession(_ context.Context, email, hash, token, timezone string, expires time.Time) (models.User, error) {
+func (f *accountAcceptanceStore) CreateUserWithSession(_ context.Context, email, hash, token, timezone string, expires time.Time) (models.User, int64, error) {
 	if token == "" || hash == "" || expires.Before(time.Now().Add(29*24*time.Hour)) {
 		panic("invalid registration session")
 	}
@@ -34,7 +34,7 @@ func (f *accountAcceptanceStore) CreateUserWithSession(_ context.Context, email,
 	u := f.user
 	u.Email = email
 	u.Preferences.Timezone = timezone
-	return u, f.err
+	return u, 10, f.err
 }
 func (f *accountAcceptanceStore) UserByEmail(context.Context, string) (models.User, string, error) {
 	return f.user, f.hash, f.err
@@ -42,19 +42,22 @@ func (f *accountAcceptanceStore) UserByEmail(context.Context, string) (models.Us
 func (f *accountAcceptanceStore) UserByID(context.Context, int64) (models.User, error) {
 	return f.user, f.err
 }
-func (f *accountAcceptanceStore) CreateSession(_ context.Context, id int64, token string, expires time.Time) error {
+func (f *accountAcceptanceStore) CreateSession(_ context.Context, id int64, _, _ string, token string, expires time.Time) (int64, error) {
 	if id != f.user.ID || token == "" || !expires.After(time.Now()) {
 		panic("invalid login session")
 	}
 	f.createdSession = true
-	return f.err
+	return 10, f.err
 }
-func (f *accountAcceptanceStore) RotateSession(_ context.Context, old, next string, _ time.Time) (int64, error) {
+func (f *accountAcceptanceStore) RotateSession(_ context.Context, old, next string, _ time.Time) (int64, int64, error) {
 	if old != "old-token" || next == old || next == "" {
 		panic("invalid rotation")
 	}
 	f.rotated = true
-	return f.user.ID, f.err
+	return f.user.ID, 10, f.err
+}
+func (f *accountAcceptanceStore) ActiveSession(_ context.Context, userID, sessionID int64) (bool, error) {
+	return f.user.ID == userID && sessionID == 10 && !f.revoked, f.err
 }
 func (f *accountAcceptanceStore) RevokeSession(context.Context, string) error {
 	f.revoked = true
@@ -90,7 +93,7 @@ func TestRegistrationAndSessionLifecycle(t *testing.T) {
 	if err != nil || !fake.registered || u.Preferences.Timezone != "UTC" || refresh == "" {
 		t.Fatalf("registration: %+v %v", u, err)
 	}
-	if id, err := s.UserID(access); err != nil || id != 42 {
+	if id, err := s.UserID(ctx, access); err != nil || id != 42 {
 		t.Fatalf("access token: %d %v", id, err)
 	}
 	if !checkPassword("Password2026", fake.hash) || checkPassword("Wrong2026", fake.hash) {
@@ -158,7 +161,7 @@ func TestAccountChangesValidatePreferencesAndPasswordAtomically(t *testing.T) {
 	update := func(request models.UpdateAccountRequest) (models.User, error) {
 		return s.UpdateAccount(context.Background(), 42, request, "request-key", []byte("fingerprint"), 7)
 	}
-	request := models.UpdateAccountRequest{Email: str("NEW@example.test"), Preferences: &models.PreferencesPatch{Theme: str("dark"), Language: str("ru"), DateFormat: str("YYYY-MM-DD"), Timezone: str("Europe/Istanbul"), RecordSort: str("updated_at"), RecordSortDirection: str("asc"), CategorySort: str("name"), CategorySortDirection: str("desc")}}
+	request := models.UpdateAccountRequest{Email: str("NEW@example.test"), CurrentPassword: str("Password2026"), Preferences: &models.PreferencesPatch{Theme: str("dark"), Language: str("ru"), DateFormat: str("YYYY-MM-DD"), Timezone: str("Europe/Istanbul"), RecordSort: str("updated_at"), RecordSortDirection: str("asc"), CategorySort: str("name"), CategorySortDirection: str("desc")}}
 	u, err := update(request)
 	if err != nil || u.Email != "new@example.test" || u.Preferences.Language != "ru" || u.Preferences.Timezone != "Europe/Istanbul" || u.Preferences.RecordSort != "updated_at" || fake.newHash != nil {
 		t.Fatalf("preferences: %+v %v", u, err)

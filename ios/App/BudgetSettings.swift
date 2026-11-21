@@ -6,6 +6,7 @@ struct BudgetSettings: View {
     let ledger: BudgetLedger
     let copy: BudgetCopy
     let accountAction: () -> Void
+    let signInAgain: () -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var targetCurrency: String?
     @State private var currencyReview = false
@@ -16,7 +17,7 @@ struct BudgetSettings: View {
         Form {
             Section(copy("Account", "Аккаунт")) {
                 if let account = budget.workspace.account {
-                    BudgetAccountSettings(account: account, workspace: budget.workspace, copy: copy)
+                    BudgetAccountSettings(account: account, workspace: budget.workspace, copy: copy, signInAgain: signInAgain)
                     Button(copy.syncStatus(budget.workspace.status), action: accountAction)
                         .accessibilityIdentifier("settings-sync-status")
                 } else {

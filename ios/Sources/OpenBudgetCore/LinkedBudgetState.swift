@@ -289,7 +289,7 @@ struct BudgetLink: Codable, Sendable {
             records[try serverRecord(row.id)] = nil
             rateHistory[row.id] = nil
             portableIdentities[row.id] = nil
-        case let (.preferences, .account(updated)):
+        case let (.preferences, .account(updated, _)):
             account = updated
         case (.currency, .none):
             break

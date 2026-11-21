@@ -1,15 +1,20 @@
 package services
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"github.com/kristallzero/openbudget/backend/internal/models"
+)
 
 func TestAccessTokenRoundTrip(t *testing.T) {
 	t.Parallel()
-	service := &Service{secret: []byte("a-secret-that-is-long-enough-for-tests")}
-	token, err := service.accessToken(42)
+	service := New(&accountAcceptanceStore{user: models.User{ID: 42}}, "a-secret-that-is-long-enough-for-tests")
+	token, err := service.accessToken(42, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	userID, err := service.UserID(token)
+	userID, err := service.UserID(context.Background(), token)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,11 +26,11 @@ func TestAccessTokenRoundTrip(t *testing.T) {
 func TestAccessTokenRejectsTampering(t *testing.T) {
 	t.Parallel()
 	service := &Service{secret: []byte("a-secret-that-is-long-enough-for-tests")}
-	token, err := service.accessToken(42)
+	token, err := service.accessToken(42, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = service.UserID(token + "x"); err == nil {
+	if _, err = service.UserID(context.Background(), token+"x"); err == nil {
 		t.Fatal("tampered token was accepted")
 	}
 }

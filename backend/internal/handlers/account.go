@@ -122,10 +122,14 @@ func (a *API) updateAccount(c *gin.Context) {
 		return
 	}
 	fingerprint := a.service.RequestFingerprint(c.Request.Method, c.Request.URL.RequestURI(), tag, body)
-	u, err := a.service.UpdateAccount(c, id, request, key, fingerprint, version)
+	u, err := a.service.UpdateAccount(c.Request.Context(), id, request, key, fingerprint, version)
 	if err != nil {
 		failError(c, err)
 		return
+	}
+	if u.SessionsRevoked {
+		c.Header("X-Session-Revoked", "true")
+		a.clearRefreshCookie(c)
 	}
 	c.Header("ETag", accountTag(u))
 	c.JSON(http.StatusOK, u)

@@ -5,7 +5,7 @@ import "github.com/gin-gonic/gin"
 func (a *API) Register(router *gin.RouterGroup) {
 	authentication := router.Group("/auth")
 	authentication.POST("/register", a.authLimiter, a.register)
-	authentication.POST("/login", a.authLimiter, a.login)
+	authentication.POST("/login", a.loginGuard.protect, a.authLimiter, a.login)
 	authentication.POST("/refresh", a.authLimiter, a.refresh)
 	authentication.POST("/logout", a.logout)
 
