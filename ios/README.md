@@ -38,6 +38,15 @@ saved edits with their idempotency keys and revision preconditions. Use
 The status sheet displays waiting changes and lets the user resolve conflicts.
 See the [shared synchronization rules](../docs/desktop-sync.md).
 
+Journal and category sorting are profile preferences. The journal includes
+date, amount, currency, and category filters. In manual order, drag an item
+onto a destination row or use its **Move** action to choose the destination
+date or parent and placement. Pending moves preserve revision preconditions.
+An applied report period is stored separately for each workspace on the
+device. Changing the main currency presents transaction-level conversions,
+including approval for previous manual rates and explicit missing-rate consent.
+The installed version appears in **Settings → About**.
+
 Import and export start from the Transactions screen. The system document
 picker selects or saves local files. Import handles column mapping, row
 validation, possible duplicates, and explicit partial confirmation. Import
@@ -74,9 +83,14 @@ with `OPENBUDGET_TEST_LOCAL_FILES=1`. The live synchronization test uses
   the change feed and the local expense total changed to USD 16.75. The
   mobile proxy recorded one journal snapshot followed by cursor-based pulls.
   Signing out returned to the guest budget.
-- Swift Testing passed 18 tests covering the offline ledger, refresh
-  rotation, durable writes, an interrupted response, conflicts, incremental
-  pulls, the three file codecs, and encrypted import drafts.
+- The 0.1.0 Swift Testing run passed 27 tests covering the offline ledger,
+  refresh rotation, durable writes, conflicts, incremental pulls, all
+  three file codecs, and encrypted drafts. Regression cases cover retained
+  conversion rates, anchored moves, currency-change confirmation, and report
+  period persistence.
+- The 0.1.0 simulator run passed the guest restart and Files navigation
+  scenario, and the category and activity report drill-through scenario
+  after applying the All time period.
 
 Representative 393 pt Figma references cover [Overview](https://www.figma.com/design/5cilR5vI8MZCorZqIPdPMp?node-id=39-4135),
 [Transactions](https://www.figma.com/design/5cilR5vI8MZCorZqIPdPMp?node-id=39-4321),

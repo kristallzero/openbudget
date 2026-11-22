@@ -243,6 +243,7 @@ internal fun JournalScreen(
     onSort: (String, String) -> Unit,
     onImport: () -> Unit,
     onExport: () -> Unit,
+    busy: Boolean,
 ) {
     val t = LocalBudgetCopy.current
     val names = remember(state.categories) { state.categories.associate { it.id to it.name } }
@@ -253,6 +254,8 @@ internal fun JournalScreen(
     var sortOpen by rememberSaveable { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf<BudgetTransaction?>(null) }
     var moving by remember { mutableStateOf<BudgetTransaction?>(null) }
+    val drag = remember { BudgetDragState() }
+    val manualOrder = state.account.preferences.recordSort == "occurred_on" && !busy
 
     LazyColumn(
         Modifier.fillMaxSize().testTag("journal-screen"),
@@ -295,11 +298,22 @@ internal fun JournalScreen(
             BudgetPanel { MutedText(t("No transactions", "Нет операций"), Modifier.testTag("empty-journal")) }
         }
         items(transactions, key = { it.id }) { record ->
+            val drop = if (manualOrder) budgetDropTarget(drag, record.id) { sourceId, position ->
+                val source = state.transactions.find { it.id == sourceId }
+                if (source == null) false
+                else {
+                    val siblings = state.transactions.filter { it.date == record.date && it.id != sourceId }
+                        .sortedWith(compareBy<BudgetTransaction> { it.position }.thenBy { it.id })
+                    onMove(source, record.date, beforeAnchor(siblings, record.id, position == BudgetDropPosition.AFTER) { it.id })
+                    true
+                }
+            } else Modifier
             TransactionRow(
                 record, names[record.categoryId].orEmpty(), state.account.preferences,
                 onClick = { onEdit(record) },
                 onMove = { moving = record },
                 onDelete = { confirmingDelete = record },
+                modifier = drop, drag = drag.takeIf { manualOrder },
             )
         }
     }
@@ -340,10 +354,12 @@ internal fun TransactionRow(
     onClick: () -> Unit,
     onMove: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    drag: BudgetDragState? = null,
 ) {
     val t = LocalBudgetCopy.current
     var menu by remember { mutableStateOf(false) }
-    BudgetPanel(Modifier.testTag("transaction-" + record.id).clickable(onClick = onClick)) {
+    BudgetPanel(modifier.testTag("transaction-" + record.id).clickable(onClick = onClick)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             BudgetIcon(if (record.type == "income") BudgetIconKind.OVERVIEW else BudgetIconKind.JOURNAL, MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -366,6 +382,9 @@ internal fun TransactionRow(
                     }
                     MutedText(extra)
                 }
+            }
+            if (drag != null && onMove != null) {
+                BudgetDragHandle(drag, BudgetDragKind.RECORD, record.id, t("Move transaction", "Переместить операцию"), onMove)
             }
             if (onMove != null || onDelete != null) Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = t("Transaction actions", "Действия с операцией") }) {
@@ -565,6 +584,10 @@ internal fun TransactionEditor(
                         else -> t.money(conversion.convertedAmount, conversion.target)
                     }
                     MutedText(status)
+                    conversion.rateDate?.takeIf { it != date && conversion.status != "provisional" }?.let { rateDate ->
+                        val day = t.date(rateDate, preferences.dateFormat)
+                        MutedText(t("Saved rate from $day", "Сохранённый курс от $day"))
+                    }
                 }
                 TextButton(onClick = { showRate = !showRate; if (!showRate) rate = "" }, modifier = Modifier.testTag("adjust-exchange-rate")) {
                     Text(if (showRate) t("Use available rate", "Использовать доступный курс") else t("Set exchange rate", "Указать курс"))

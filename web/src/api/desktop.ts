@@ -27,6 +27,7 @@ export type DesktopStatus = {
 };
 
 type MergeRecord = { id: number; amount: string; currency: string; occurred_on: string; description: string | null; category: { name: string } };
+export type ReleaseCheck = { status: "available"; version: string } | { status: "current" | "unavailable" };
 export type DesktopMerge = {
   token: string;
   count: number;
@@ -36,6 +37,9 @@ export type DesktopMerge = {
 
 type DesktopBridge = {
   defaultServer: string;
+  version?: string;
+  checkUpdate?(manual: boolean): Promise<ReleaseCheck>;
+  openRelease?(version: string): Promise<void>;
   request(request: {
     url: string;
     method: string;

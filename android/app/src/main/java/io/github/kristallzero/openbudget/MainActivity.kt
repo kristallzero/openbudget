@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -61,7 +62,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         repository = BudgetRepository(BudgetStorage(applicationContext), BudgetHttp(allowLocalCleartext = BuildConfig.DEBUG))
-        setContent { BudgetApp(repository, foreground) }
+        val updates = BudgetUpdates(getSharedPreferences("application-updates", MODE_PRIVATE))
+        setContent { BudgetApp(repository, updates, foreground) }
     }
 
     override fun onResume() {
@@ -91,8 +93,10 @@ internal typealias BudgetAction = (suspend () -> Unit) -> Unit
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
-private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
+private fun BudgetApp(repository: BudgetRepository, updates: BudgetUpdates, foreground: Boolean) {
     val state by repository.state.collectAsState()
+    val updateState by updates.state.collectAsState()
+    val uriHandler = LocalUriHandler.current
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -120,6 +124,9 @@ private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
             readyError = failure.message ?: "The local budget could not be opened."
         }
     }
+    LaunchedEffect(updates, foreground) {
+        if (foreground) scope.launch { updates.check(manual = false) }
+    }
     LaunchedEffect(foreground, state.ready, state.signedIn) {
         if (foreground && state.ready) {
             while (isActive) {
@@ -146,6 +153,16 @@ private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
                         snackbar.showSnackbar(failure.message ?: t("The action could not be completed.", "Не удалось выполнить действие."))
                     } finally {
                         busy = false
+                    }
+                }
+            }
+        }
+        val openRelease: () -> Unit = {
+            updateState.available?.let { version ->
+                scope.launch {
+                    try { uriHandler.openUri(androidReleaseUrl(version)) }
+                    catch (_: IllegalArgumentException) {
+                        snackbar.showSnackbar(t("Could not open the release.", "Не удалось открыть страницу релиза."))
                     }
                 }
             }
@@ -273,6 +290,9 @@ private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
                                 state, onNew = { edit(null, "expense") }, onJournal = openJournal,
                                 onCurrency = openCurrency, onEdit = { edit(it, it.type) },
                                 onCategoryReport = { openReport(AppPage.CATEGORY_REPORT, it) },
+                                onPeriod = { period -> launch { repository.saveReportPeriod(period) } },
+                                updateVersion = updateState.banner, onOpenRelease = openRelease,
+                                onDismissUpdate = { updateState.banner?.let(updates::dismiss) },
                                 onSeriesReport = { period, interval ->
                                     seriesDefaultInterval = interval
                                     openReport(AppPage.SERIES_REPORT, period)
@@ -294,7 +314,7 @@ private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
                             onSort = { sort, direction -> launch {
                                 repository.updatePreferences(state.account.preferences.copy(recordSort = sort, recordDirection = direction))
                             } },
-                            onImport = files.openImport, onExport = files.export,
+                            onImport = files.openImport, onExport = files.export, busy = busy,
                         )
                         AppPage.CATEGORIES -> CategoriesScreen(state, repository, busy, launch)
                         AppPage.SETTINGS -> SettingsScreen(
@@ -302,6 +322,8 @@ private fun BudgetApp(repository: BudgetRepository, foreground: Boolean) {
                             onCurrency = openCurrency, onSignIn = openSignIn, onSync = { syncOpen = true },
                             launch = launch, updateCredentials = repository::updateCredentials,
                             onCredentialsChanged = { credentialsChanged = true; openSignIn() },
+                            updateState = updateState, onOpenRelease = openRelease,
+                            onCheckUpdates = { scope.launch { updates.check(manual = true) } },
                         )
                         AppPage.TRANSACTION -> TransactionEditor(
                             state, state.transactions.find { it.id == editingId }, newType, busy,

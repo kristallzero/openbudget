@@ -49,6 +49,8 @@ internal fun CategoriesScreen(
     var moving by remember { mutableStateOf<BudgetCategory?>(null) }
     var deleting by remember { mutableStateOf<Pair<BudgetCategory, CategoryDeletion>?>(null) }
     var sortOpen by rememberSaveable { mutableStateOf(false) }
+    val drag = remember { BudgetDragState() }
+    val manualOrder = preferences.categorySort == "manual" && !busy
 
     LazyColumn(
         Modifier.fillMaxSize().testTag("categories-screen"),
@@ -71,7 +73,22 @@ internal fun CategoriesScreen(
         items(options, key = { it.category.id }) { option ->
             val category = option.category
             var menu by remember { mutableStateOf(false) }
-            BudgetPanel(Modifier.padding(start = (option.depth.coerceAtMost(5) * 12).dp).testTag("category-" + category.id)) {
+            val drop = if (manualOrder) budgetDropTarget(drag, category.id, canNest = true) { sourceId, position ->
+                val source = state.categories.find { it.id == sourceId && it.type == type }
+                if (source == null) false
+                else {
+                    val nested = position == BudgetDropPosition.INSIDE
+                    val parent = if (nested) category.id else category.parentId
+                    val siblings = state.categories.filter { it.id != sourceId && it.parentId == parent && it.type == type }
+                        .sortedWith(compareBy<BudgetCategory> { it.position }.thenBy { it.id })
+                    val after = (position == BudgetDropPosition.AFTER) != (preferences.categoryDirection == "desc")
+                    val before = if (nested) null else beforeAnchor(siblings, category.id, after) { it.id }
+                    launch { repository.moveCategory(source.id, parent, before) }
+                    true
+                }
+            } else Modifier
+            BudgetPanel(Modifier.padding(start = (option.depth.coerceAtMost(5) * 12).dp).then(drop)
+                .testTag("category-" + category.id)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     BudgetIcon(BudgetIconKind.CATEGORY, MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f)) {
@@ -79,6 +96,11 @@ internal fun CategoriesScreen(
                         when (preferences.categorySort) {
                             "updated_at" -> if (category.updatedAt.isNotBlank()) MutedText(t.date(category.updatedAt, preferences.dateFormat))
                             "created_at" -> if (category.createdAt.isNotBlank()) MutedText(t.date(category.createdAt, preferences.dateFormat))
+                        }
+                    }
+                    if (manualOrder) {
+                        BudgetDragHandle(drag, BudgetDragKind.CATEGORY, category.id, t("Move category", "Переместить категорию")) {
+                            moving = category
                         }
                     }
                     Box {

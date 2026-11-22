@@ -3,6 +3,84 @@ import Foundation
 import Testing
 @testable import OpenBudgetCore
 
+@Test func anchoredMovesPersistPreconditionsAndDateEditsLeaveTheRateUntouched() throws {
+    let decoder = JSONDecoder()
+    let account = try decoder.decode(BudgetServer.Account.self, from: Data(Step.account(token: "test").response.utf8))
+    let category = try decoder.decode(BudgetServer.Category.self, from: Data(Step.category(name: "Food", parent: 7).utf8))
+    let original = try decoder.decode(BudgetServer.Record.self, from: Data(
+        Step.record(id: 31, amount: "10.00")
+            .replacingOccurrences(of: #""rate":"""#, with: #""rate":"1.25""#)
+            .replacingOccurrences(of: #""effective_date":"""#, with: #""effective_date":"2026-11-20""#)
+            .replacingOccurrences(of: #""source":"unavailable","converted_amount":"0.00", "status":"missing""#,
+                                  with: #""source":"frankfurter","converted_amount":"12.50""#).utf8))
+    let peer = try decoder.decode(BudgetServer.Record.self, from: Data(Step.record(id: 34, amount: "15.00", currency: "USD").utf8))
+    let origin = try #require(URL(string: "https://budget.example.test"))
+    let snapshot = BudgetServer.Snapshot(origin: origin, account: account, categories: [category.id: category],
+                                         records: [original.id: original, peer.id: peer], cursor: "5",
+                                         recordOrderRevision: #""record-order-6""#, categoryOrderRevision: #""category-order-3""#)
+    var link = BudgetLink(session: nil, snapshot: snapshot)
+    let source = link.projection()
+    let local = try #require(source.transactions.first { $0.remoteID == 31 })
+    let anchor = try #require(source.transactions.first { $0.remoteID == 34 })
+    #expect(!local.isProvisionalRate(to: "USD"))
+
+    var dateChange = local
+    dateChange.date = "2026-11-23"
+    var edited = source
+    try edited.saveTransaction(dateChange)
+    link.enqueue(from: source, to: edited)
+    let dateEdit = try #require(link.readyEdit)
+    let patch = try link.prepare(dateEdit)
+    let patchBody = try #require(patch.body)
+    let patchFields = try #require(JSONSerialization.jsonObject(with: patchBody) as? [String: Any])
+    #expect(patchFields["occurred_on"] as? String == "2026-11-23")
+    #expect(patchFields["manual_rate"] == nil && patchFields["deferred_conversion"] == nil)
+
+    var placed = link.projection()
+    try placed.moveTransaction(id: local.id, to: anchor.date, placement: .after(anchor.id))
+    let moved = try #require(placed.transactions.first { $0.id == local.id })
+    link.append(.moveRecord(moved, .after(anchor.id)))
+    link = try decoder.decode(BudgetLink.self, from: JSONEncoder().encode(link))
+    let placement = try #require(link.pending.last)
+    #expect(placement.dependencies.contains(dateEdit.id))
+    #expect(placement.orderRevision == #""record-order-7""#)
+    #expect(link.projection().orderedTransactions().map(\.id) == [anchor.id, local.id])
+    #expect(link.projection().report().expense == Decimal(string: "27.50"))
+    try link.acknowledge(dateEdit, receipt: .record(original))
+    let readyPlacement = try #require(link.readyEdit)
+    let move = try link.prepare(readyPlacement)
+    let moveBody = try #require(move.body)
+    let moveFields = try #require(JSONSerialization.jsonObject(with: moveBody) as? [String: Any])
+    #expect(move.path == "/records/31/move")
+    #expect(moveFields["after_id"] as? Int == 34)
+    #expect(moveFields["order_revision"] as? String == #""record-order-7""#)
+    #expect(move.etag == original.etag)
+}
+
+@MainActor
+@Test func reportPeriodPersistsInEncryptedGuestWorkspace() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = LedgerStore(fileURL: directory.appendingPathComponent("guest"), key: SymmetricKey(size: .bits256))
+    func workspace() -> BudgetWorkspace { BudgetWorkspace(storage: store) { origin, _ in try BudgetServer(origin: origin) } }
+    let guest = workspace()
+    try guest.open()
+    var period = BudgetReportPeriod.current(timezone: "UTC")
+    period.mode = .month
+    period.year = 2024
+    period.month = 2
+    try guest.setReportPeriod(period)
+    let reopened = workspace()
+    try reopened.open()
+    #expect(reopened.reportPeriod == period)
+    #expect(reopened.reportPeriod?.bounds == "2024-02-01"..."2024-02-29")
+    period.mode = .custom
+    period.from = "2024-03-02"
+    period.through = "2024-03-01"
+    #expect(throws: BudgetLedgerError.date) { try reopened.setReportPeriod(period) }
+}
+
 @MainActor
 @Test func linkedWorkspaceReopensPendingAndUsesCursorAfterIdempotentReplay() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

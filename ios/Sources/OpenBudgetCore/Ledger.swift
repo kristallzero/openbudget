@@ -9,13 +9,46 @@ public struct BudgetPreferences: Codable, Equatable, Sendable {
     public var language: String
     public var theme: String
     public var dateFormat: String
+    public var timezone: String?
+    public var recordSort: BudgetSort?
+    public var recordAscending: Bool?
+    public var categorySort: BudgetSort?
+    public var categoryAscending: Bool?
 
     public init(mainCurrency: String = "USD", language: String = "en", theme: String = "system",
-                dateFormat: String = "DD.MM.YYYY") {
+                dateFormat: String = "DD.MM.YYYY", timezone: String? = nil,
+                recordSort: BudgetSort? = nil, recordAscending: Bool? = nil,
+                categorySort: BudgetSort? = nil, categoryAscending: Bool? = nil) {
         self.mainCurrency = mainCurrency
         self.language = language
         self.theme = theme
         self.dateFormat = dateFormat
+        self.timezone = timezone
+        self.recordSort = recordSort
+        self.recordAscending = recordAscending
+        self.categorySort = categorySort
+        self.categoryAscending = categoryAscending
+    }
+}
+
+public enum BudgetSort: String, Codable, Hashable, Sendable {
+    case date = "occurred_on"
+    case created = "created_at"
+    case modified = "updated_at"
+    case name, manual
+
+    public static let records: [Self] = [.date, .created, .modified]
+    public static let categories: [Self] = [.manual, .name, .created, .modified]
+}
+
+public enum BudgetPlacement: Codable, Hashable, Sendable {
+    case before(UUID), after(UUID), end
+
+    var anchor: UUID? {
+        switch self {
+        case let .before(id), let .after(id): id
+        case .end: nil
+        }
     }
 }
 
@@ -24,12 +57,18 @@ public struct BudgetCategory: Codable, Equatable, Identifiable, Sendable {
     public var name: String
     public var kind: TransactionKind
     public var parentID: UUID?
+    public var createdAt: Date?
+    public var updatedAt: Date?
+    var remoteID: Int64?
 
-    public init(id: UUID = UUID(), name: String, kind: TransactionKind, parentID: UUID? = nil) {
+    public init(id: UUID = UUID(), name: String, kind: TransactionKind, parentID: UUID? = nil,
+                createdAt: Date? = nil, updatedAt: Date? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
         self.parentID = parentID
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
     }
 }
 
@@ -45,13 +84,19 @@ public struct BudgetTransaction: Codable, Equatable, Identifiable, Sendable {
     public var rateTarget: String?
     public var rateDate: String?
     public var portableIdentity: BudgetPortableIdentity?
+    public var createdAt: Date?
+    public var updatedAt: Date?
+    var remoteID: Int64?
     private var previousRates: [String: BudgetRateObservation]?
     private var manualTargets: Set<String>?
+    private var provisionalTargets: Set<String>?
+    private var rateProvenance: [String: String]?
 
     public init(id: UUID = UUID(), categoryID: UUID, kind: TransactionKind, amount: String,
                 currency: String, date: String, note: String = "", rate: String? = nil,
                 rateTarget: String? = nil, rateDate: String? = nil,
-                portableIdentity: BudgetPortableIdentity? = nil) {
+                portableIdentity: BudgetPortableIdentity? = nil, createdAt: Date? = nil,
+                updatedAt: Date? = nil) {
         self.id = id
         self.categoryID = categoryID
         self.kind = kind
@@ -63,6 +108,8 @@ public struct BudgetTransaction: Codable, Equatable, Identifiable, Sendable {
         self.rateTarget = rateTarget
         self.rateDate = rateDate
         self.portableIdentity = portableIdentity
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
     }
 
     public func savedRate(to target: String) -> BudgetRateObservation? {
@@ -70,14 +117,26 @@ public struct BudgetTransaction: Codable, Equatable, Identifiable, Sendable {
         return previousRates?[target]
     }
 
-    func isManualRate(to target: String) -> Bool {
+    public func isManualRate(to target: String) -> Bool {
         // Earlier guest files stored only the exact-date rate, with no source marker.
         manualTargets?.contains(target) ?? (savedRate(to: target)?.date == date)
+    }
+
+    public func isProvisionalRate(to target: String) -> Bool {
+        guard let rate = savedRate(to: target) else { return false }
+        // Legacy ledgers used a date mismatch to mark estimated conversions.
+        return provisionalTargets?.contains(target) ?? (!isManualRate(to: target) && rate.date != date)
+    }
+
+    public func conversionSource(to target: String) -> String? {
+        rateProvenance?[target] ?? (isManualRate(to: target) ? "manual" : nil)
     }
 
     mutating func forgetRate(to target: String) {
         previousRates?.removeValue(forKey: target)
         manualTargets?.remove(target)
+        provisionalTargets?.remove(target)
+        rateProvenance?.removeValue(forKey: target)
         guard rateTarget == target else { return }
         let next = previousRates?.keys.sorted().first.flatMap { previousRates?.removeValue(forKey: $0) }
         rate = next?.rate
@@ -85,14 +144,19 @@ public struct BudgetTransaction: Codable, Equatable, Identifiable, Sendable {
         rateDate = next?.date
     }
 
-    mutating func setRate(_ selected: BudgetRateObservation?, retaining previous: BudgetTransaction?, manual: Bool? = nil) {
+    mutating func setRate(_ selected: BudgetRateObservation?, retaining previous: BudgetTransaction?, manual: Bool? = nil,
+                          provisional: Bool? = nil, provenance: String? = nil) {
         let current = previous?.currentRate
         previousRates = previous?.previousRates
         if let previous {
             let priorTargets = (previous.previousRates?.keys.map { $0 } ?? []) + (current.map { [$0.target] } ?? [])
             manualTargets = Set(priorTargets.filter { previous.isManualRate(to: $0) })
+            provisionalTargets = Set(priorTargets.filter { previous.isProvisionalRate(to: $0) })
+            rateProvenance = priorTargets.reduce(into: [:]) { $0[$1] = previous.conversionSource(to: $1) }
         } else {
             manualTargets = nil
+            provisionalTargets = nil
+            rateProvenance = nil
         }
         if let selected {
             if let current, current.target != selected.target {
@@ -109,6 +173,16 @@ public struct BudgetTransaction: Codable, Equatable, Identifiable, Sendable {
                 targets.remove(selected.target)
             }
             manualTargets = targets
+            var estimates = provisionalTargets ?? []
+            if provisional ?? previous?.isProvisionalRate(to: selected.target) ?? false {
+                estimates.insert(selected.target)
+            } else {
+                estimates.remove(selected.target)
+            }
+            provisionalTargets = estimates
+            var sources = rateProvenance ?? [:]
+            sources[selected.target] = provenance ?? (isManual ? "manual" : previous?.conversionSource(to: selected.target))
+            rateProvenance = sources
         }
         let stored = selected ?? current
         rate = stored?.rate
@@ -127,12 +201,14 @@ public struct BudgetRateObservation: Codable, Equatable, Sendable {
     public let target: String
     public let date: String
     public let rate: String
+    let requestedDate: String?
 
-    public init(source: String, target: String, date: String, rate: String) {
+    public init(source: String, target: String, date: String, rate: String, requestedDate: String? = nil) {
         self.source = source
         self.target = target
         self.date = date
         self.rate = rate
+        self.requestedDate = requestedDate
     }
 }
 
@@ -177,9 +253,31 @@ public struct BudgetReport: Equatable, Sendable {
     }
 }
 
+public struct BudgetCurrencyReview: Equatable, Sendable {
+    public struct Row: Identifiable, Equatable, Sendable {
+        public let id: UUID
+        public let date: String
+        public let source: String
+        public let originalAmount: String
+        public let note: String
+        public let rate: BudgetRateObservation?
+        public let amount: Decimal?
+        public let requiresApproval: Bool
+        let manual: Bool
+        let provisional: Bool
+    }
+
+    public let target: String
+    public let rows: [Row]
+    public var missing: Int { rows.count { $0.amount == nil } }
+    let source: String
+    let input: [UUID: String]
+    let originals: [BudgetTransaction]
+}
+
 public enum BudgetLedgerError: Error, LocalizedError, Equatable, Sendable {
     case categoryName, duplicateCategory, categoryTree, categoryKind, missingCategory
-    case transactionNote, amount, currency, date, rate, conversion, preferences
+    case transactionNote, amount, currency, date, rate, conversion, preferences, placement, staleReview, currencyReview
 
     public var errorDescription: String? {
         switch self {
@@ -195,6 +293,9 @@ public enum BudgetLedgerError: Error, LocalizedError, Equatable, Sendable {
         case .rate: "Enter a positive exchange rate with up to 18 decimal places."
         case .conversion: "The converted amount exceeds the supported precision."
         case .preferences: "Choose supported language, theme, and date format options."
+        case .placement: "The selected position is no longer available."
+        case .staleReview: "The budget changed. Review the currency change again."
+        case .currencyReview: "Review every manually set rate and confirm any missing rates."
         }
     }
 }
@@ -219,6 +320,104 @@ public struct BudgetLedger: Codable, Equatable, Sendable {
 
     public static func currencyPrecision(_ code: String) -> Int? { currencyScales[code] }
 
+    public func orderedTransactions(_ rows: [BudgetTransaction]? = nil) -> [BudgetTransaction] {
+        let selected = rows ?? transactions
+        let sort = preferences.recordSort ?? .date
+        let ascending = preferences.recordAscending ?? false
+        let positions = Dictionary(uniqueKeysWithValues: transactions.enumerated().map { ($0.element.id, $0.offset) })
+        return selected.sorted { left, right in
+            if sort == .date {
+                if left.date != right.date { return ascending ? left.date < right.date : left.date > right.date }
+                return positions[left.id, default: 0] < positions[right.id, default: 0]
+            }
+            let leftTime = (sort == .created ? left.createdAt : left.updatedAt) ?? .distantPast
+            let rightTime = (sort == .created ? right.createdAt : right.updatedAt) ?? .distantPast
+            if leftTime != rightTime { return ascending ? leftTime < rightTime : leftTime > rightTime }
+            return Self.breakTie(left.id, left.remoteID, right.id, right.remoteID, ascending: ascending)
+        }
+    }
+
+    public func orderedCategories(kind: TransactionKind, parentID: UUID?) -> [BudgetCategory] {
+        orderedCategorySiblings(categories.filter { $0.kind == kind && $0.parentID == parentID })
+    }
+
+    public func orderedCategorySiblings(_ rows: [BudgetCategory]) -> [BudgetCategory] {
+        let sort = preferences.categorySort ?? .manual
+        let ascending = preferences.categoryAscending ?? true
+        if sort == .manual { return ascending ? rows : Array(rows.reversed()) }
+        return rows.sorted { left, right in
+            if sort == .name {
+                let comparison = left.name.localizedCaseInsensitiveCompare(right.name)
+                if comparison != .orderedSame { return comparison == (ascending ? .orderedAscending : .orderedDescending) }
+            } else {
+                let leftTime = (sort == .created ? left.createdAt : left.updatedAt) ?? .distantPast
+                let rightTime = (sort == .created ? right.createdAt : right.updatedAt) ?? .distantPast
+                if leftTime != rightTime { return ascending ? leftTime < rightTime : leftTime > rightTime }
+            }
+            return Self.breakTie(left.id, left.remoteID, right.id, right.remoteID, ascending: ascending)
+        }
+    }
+
+    private static func breakTie(_ left: UUID, _ leftRemote: Int64?, _ right: UUID, _ rightRemote: Int64?,
+                                 ascending: Bool) -> Bool {
+        let earlier: Bool
+        switch (leftRemote, rightRemote) {
+        case let (.some(a), .some(b)): earlier = a < b
+        case (.some, .none): earlier = true
+        case (.none, .some): earlier = false
+        case (.none, .none): earlier = left.uuidString < right.uuidString
+        }
+        return left != right && (ascending ? earlier : !earlier)
+    }
+
+    public mutating func moveTransaction(id: UUID, to date: String, placement: BudgetPlacement) throws {
+        guard Self.calendarDay(date) != nil else { throw BudgetLedgerError.date }
+        guard var row = transactions.first(where: { $0.id == id }) else { throw BudgetLedgerError.placement }
+        let destination = transactions.filter { $0.date == date }
+        try Self.checkPlacement(placement, for: id, siblings: destination.map(\.id))
+        let reordered = Self.placed(id, in: destination.map(\.id), at: placement)
+        if row.date == date && reordered == destination.map(\.id) { return }
+        if row.date != date {
+            row.date = date
+            row.updatedAt = .now
+        }
+        transactions.removeAll { $0.id == id }
+        let index = placement.anchor.flatMap { anchor in transactions.firstIndex { $0.id == anchor } }
+        transactions.insert(row, at: index.map { Self.insertionIndex($0, for: placement) } ?? transactions.endIndex)
+    }
+
+    public mutating func moveCategory(id: UUID, under parent: UUID?, placement: BudgetPlacement) throws {
+        guard var row = categories.first(where: { $0.id == id }) else { throw BudgetLedgerError.missingCategory }
+        let siblings = categories.filter { $0.parentID == parent && $0.kind == row.kind }.map(\.id)
+        try Self.checkPlacement(placement, for: id, siblings: siblings)
+        let reordered = Self.placed(id, in: siblings, at: placement)
+        if row.parentID == parent && reordered == siblings { return }
+        if row.parentID != parent {
+            row.parentID = parent
+            try saveCategory(row)
+            row = categories.first { $0.id == id } ?? row
+        }
+        categories.removeAll { $0.id == id }
+        let index = placement.anchor.flatMap { anchor in categories.firstIndex { $0.id == anchor } }
+        categories.insert(row, at: index.map { Self.insertionIndex($0, for: placement) } ?? categories.endIndex)
+    }
+
+    private static func checkPlacement(_ placement: BudgetPlacement, for id: UUID, siblings: [UUID]) throws {
+        if let anchor = placement.anchor, anchor == id || !siblings.contains(anchor) { throw BudgetLedgerError.placement }
+    }
+
+    static func placed(_ id: UUID, in items: [UUID], at placement: BudgetPlacement) -> [UUID] {
+        var result = items.filter { $0 != id }
+        let index = placement.anchor.flatMap { result.firstIndex(of: $0) }
+        result.insert(id, at: index.map { insertionIndex($0, for: placement) } ?? result.endIndex)
+        return result
+    }
+
+    private static func insertionIndex(_ index: Int, for placement: BudgetPlacement) -> Int {
+        if case .after = placement { return index + 1 }
+        return index
+    }
+
     public mutating func saveCategory(_ category: BudgetCategory) throws {
         var category = category
         category.name = category.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -239,8 +438,22 @@ public struct BudgetLedger: Codable, Equatable, Sendable {
             levels += 1
         }
         guard levels + descendantDepth(of: category.id) <= 5 else { throw BudgetLedgerError.categoryTree }
-        if let previous { categories[previous] = category }
-        else { categories.append(category) }
+        if let previous {
+            let prior = categories[previous]
+            guard prior.name != category.name || prior.parentID != category.parentID else { return }
+            category.createdAt = prior.createdAt
+            category.updatedAt = .now
+            category.remoteID = prior.remoteID
+            categories[previous] = category
+            if prior.parentID != category.parentID {
+                categories.remove(at: previous)
+                categories.append(category)
+            }
+        } else {
+            category.createdAt = category.createdAt ?? .now
+            category.updatedAt = category.updatedAt ?? category.createdAt
+            categories.append(category)
+        }
     }
 
     public func categoryBranch(id: UUID) -> Set<UUID> {
@@ -262,7 +475,8 @@ public struct BudgetLedger: Codable, Equatable, Sendable {
     }
 
     public mutating func saveTransaction(_ transaction: BudgetTransaction, importedRate: BudgetRateObservation? = nil,
-                                         importedRateIsManual: Bool = false) throws {
+                                         importedRateIsManual: Bool = false, importedRateIsProvisional: Bool = false,
+                                         importedRateSource: String? = nil) throws {
         var transaction = transaction
         guard let category = categories.first(where: { $0.id == transaction.categoryID }) else { throw BudgetLedgerError.missingCategory }
         let previous = transactions.firstIndex(where: { $0.id == transaction.id })
@@ -279,12 +493,19 @@ public struct BudgetLedger: Codable, Equatable, Sendable {
 
         transaction.amount = amount
         transaction.portableIdentity = transaction.portableIdentity ?? prior?.portableIdentity
-        let unchangedPair = prior.flatMap { previous in
-            previous.currency == transaction.currency && previous.date == transaction.date ? previous : nil
+        let sameCurrency = prior.flatMap { previous in
+            previous.currency == transaction.currency ? previous : nil
         }
-        let rate = try conversionRate(for: transaction, previous: unchangedPair)
+        let rate = try conversionRate(for: transaction, previous: sameCurrency)
         let explicitlyManual = transaction.rateTarget == nil && !(transaction.rate?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        transaction.setRate(rate, retaining: unchangedPair, manual: explicitlyManual ? true : nil)
+        let target = preferences.mainCurrency
+        let priorRate = sameCurrency?.savedRate(to: target)
+        let provisional = explicitlyManual ? false : priorRate != nil ? sameCurrency?.isProvisionalRate(to: target) :
+            rate.map { $0.date != transaction.date && $0.requestedDate != transaction.date }
+        let source = explicitlyManual ? "manual" : priorRate == nil && rate != nil ?
+            (provisional == true ? "cached" : "frankfurter") : nil
+        transaction.setRate(rate, retaining: sameCurrency, manual: explicitlyManual ? true : nil,
+                            provisional: provisional, provenance: source)
         if let importedRate, !explicitlyManual {
             guard importedRate.source == transaction.currency,
                   Self.calendarDay(importedRate.date) != nil,
@@ -293,10 +514,27 @@ public struct BudgetLedger: Codable, Equatable, Sendable {
             else { throw BudgetLedgerError.rate }
             let observation = BudgetRateObservation(source: importedRate.source, target: importedRate.target,
                                                     date: importedRate.date, rate: normalized)
-            transaction.setRate(observation, retaining: transaction, manual: importedRateIsManual)
+            transaction.setRate(observation, retaining: transaction, manual: importedRateIsManual,
+                                provisional: !importedRateIsManual && importedRateIsProvisional,
+                                provenance: importedRateIsManual ? "manual" : importedRateSource ?? "imported")
         }
-        if let previous { transactions[previous] = transaction }
-        else { transactions.append(transaction) }
+        if let previous, let prior {
+            transaction.createdAt = prior.createdAt
+            transaction.updatedAt = prior.updatedAt
+            transaction.remoteID = prior.remoteID
+            guard transaction != prior else { return }
+            transaction.updatedAt = .now
+            if prior.date != transaction.date {
+                transactions.remove(at: previous)
+                transactions.append(transaction)
+            } else {
+                transactions[previous] = transaction
+            }
+        } else {
+            transaction.createdAt = transaction.createdAt ?? .now
+            transaction.updatedAt = transaction.updatedAt ?? transaction.createdAt
+            transactions.append(transaction)
+        }
     }
 
     public mutating func deleteTransaction(id: UUID) { transactions.removeAll { $0.id == id } }
@@ -306,10 +544,56 @@ public struct BudgetLedger: Codable, Equatable, Sendable {
         preferences.mainCurrency = preferences.mainCurrency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard Self.currencyPrecision(preferences.mainCurrency) != nil else { throw BudgetLedgerError.currency }
         guard ["system", "light", "dark"].contains(preferences.theme), ["en", "ru"].contains(preferences.language),
-              ["DD.MM.YYYY", "MM/DD/YYYY", "YYYY-MM-DD"].contains(preferences.dateFormat) else {
+              ["DD.MM.YYYY", "MM/DD/YYYY", "YYYY-MM-DD"].contains(preferences.dateFormat),
+              preferences.recordSort.map(BudgetSort.records.contains) ?? true,
+              preferences.categorySort.map(BudgetSort.categories.contains) ?? true else {
             throw BudgetLedgerError.preferences
         }
         self.preferences = preferences
+    }
+
+    public func reviewMainCurrency(_ target: String, manualRates: [UUID: String] = [:]) throws -> BudgetCurrencyReview {
+        let source = preferences.mainCurrency
+        guard Self.currencyPrecision(target) != nil && source != target else { throw BudgetLedgerError.currency }
+        let rows = try orderedTransactions().map { row -> BudgetCurrencyReview.Row in
+            let entry = manualRates[row.id]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let saved = row.savedRate(to: target)
+            let observation: BudgetRateObservation?
+            let rateDay = row.savedRate(to: source)?.date ?? row.date
+            if row.currency == target {
+                observation = nil
+            } else if let entry, !entry.isEmpty {
+                guard let rate = BudgetDecimal.normalize(entry, maxScale: 18, fixedScale: false) else { throw BudgetLedgerError.rate }
+                observation = BudgetRateObservation(source: row.currency, target: target, date: rateDay, rate: rate)
+            } else {
+                observation = saved ?? closestRate(source: row.currency, target: target, date: rateDay)
+            }
+            let converted = row.currency == target ? Decimal(string: row.amount, locale: BudgetDecimal.locale) :
+                observation.flatMap { BudgetDecimal.convert(row.amount, source: row.currency, target: target, rate: $0.rate) }
+            if observation != nil && converted == nil { throw BudgetLedgerError.conversion }
+            let manual = row.currency != target && (entry.map { !$0.isEmpty } ?? (saved != nil && row.isManualRate(to: target)))
+            return BudgetCurrencyReview.Row(id: row.id, date: row.date, source: row.currency, originalAmount: row.amount,
+                                            note: row.note, rate: observation, amount: converted,
+                                            requiresApproval: row.currency != target && row.isManualRate(to: source),
+                                            manual: manual, provisional: !manual && observation != nil &&
+                                                (saved != nil ? row.isProvisionalRate(to: target) : observation?.date != rateDay && observation?.requestedDate != rateDay))
+        }
+        return BudgetCurrencyReview(target: target, rows: rows, source: source, input: manualRates, originals: transactions)
+    }
+
+    public mutating func applyMainCurrency(_ review: BudgetCurrencyReview, approved: Set<UUID>, allowMissing: Bool) throws {
+        guard review.source == preferences.mainCurrency, review.originals == transactions,
+              try reviewMainCurrency(review.target, manualRates: review.input) == review else { throw BudgetLedgerError.staleReview }
+        guard review.rows.allSatisfy({ !$0.requiresApproval || approved.contains($0.id) }),
+              review.missing == 0 || allowMissing else { throw BudgetLedgerError.currencyReview }
+        let byID = Dictionary(uniqueKeysWithValues: review.rows.map { ($0.id, $0) })
+        for index in transactions.indices {
+            let previous = transactions[index]
+            guard let row = byID[previous.id], let rate = row.rate else { continue }
+            let source = row.manual ? "manual" : previous.conversionSource(to: review.target) ?? (row.provisional ? "cached" : "frankfurter")
+            transactions[index].setRate(rate, retaining: previous, manual: row.manual, provisional: row.provisional, provenance: source)
+        }
+        preferences.mainCurrency = review.target
     }
 
     public mutating func cacheRate(_ observation: BudgetRateObservation) throws {
@@ -320,15 +604,22 @@ public struct BudgetLedger: Codable, Equatable, Sendable {
         }
         guard Self.calendarDay(observation.date) != nil else { throw BudgetLedgerError.date }
         guard let rate = BudgetDecimal.normalize(observation.rate, maxScale: 18, fixedScale: false) else { throw BudgetLedgerError.rate }
-        observations.removeAll { $0.source == source && $0.target == target && $0.date == observation.date }
-        observations.append(BudgetRateObservation(source: source, target: target, date: observation.date, rate: rate))
+        observations.removeAll {
+            $0.source == source && $0.target == target && $0.date == observation.date &&
+                $0.requestedDate == observation.requestedDate
+        }
+        observations.append(BudgetRateObservation(source: source, target: target, date: observation.date, rate: rate,
+                                                  requestedDate: observation.requestedDate))
         if target == preferences.mainCurrency {
             for index in transactions.indices {
                 let row = transactions[index]
-                guard row.currency == source, row.savedRate(to: target)?.date != row.date,
+                guard row.currency == source,
+                      row.savedRate(to: target) == nil || row.isProvisionalRate(to: target),
                       let selected = closestRate(source: source, target: target, date: row.date),
                       BudgetDecimal.convert(row.amount, source: source, target: target, rate: selected.rate) != nil else { continue }
-                transactions[index].setRate(selected, retaining: row, manual: false)
+                let provisional = selected.date != row.date && selected.requestedDate != row.date
+                transactions[index].setRate(selected, retaining: row, manual: false, provisional: provisional,
+                                            provenance: provisional ? "cached" : "frankfurter")
             }
         }
     }
@@ -354,7 +645,9 @@ public struct BudgetLedger: Codable, Equatable, Sendable {
                     missing += 1
                     continue
                 }
-                if selected.date != row.date { provisional += 1 }
+                if rate == nil ? (selected.date != row.date && selected.requestedDate != row.date) : row.isProvisionalRate(to: target) {
+                    provisional += 1
+                }
                 converted = result
             }
             totals.add(converted, kind: row.kind)
@@ -363,6 +656,13 @@ public struct BudgetLedger: Codable, Equatable, Sendable {
         }
         return BudgetReport(currency: target, totals: totals, originals: originals, missingCount: missing,
                             provisionalCount: provisional, categoryTotals: categories, dailyTotals: days)
+    }
+
+    public func convertedAmount(for row: BudgetTransaction) -> Decimal? {
+        let target = preferences.mainCurrency
+        if row.currency == target { return Decimal(string: row.amount, locale: BudgetDecimal.locale) }
+        guard let rate = row.savedRate(to: target) ?? closestRate(source: row.currency, target: target, date: row.date) else { return nil }
+        return BudgetDecimal.convert(row.amount, source: row.currency, target: target, rate: rate.rate)
     }
 
     private func descendantDepth(of id: UUID) -> Int {
@@ -405,6 +705,7 @@ public struct BudgetLedger: Codable, Equatable, Sendable {
         var closest: BudgetRateObservation?
         var closestDistance = Int.max
         for observation in observations where observation.source == source && observation.target == target {
+            if observation.requestedDate == date { return observation }
             guard let observedDay = Self.calendarDay(observation.date) else { continue }
             let distance = abs(observedDay - day)
             if distance < closestDistance || distance == closestDistance && observation.date < (closest?.date ?? date) {

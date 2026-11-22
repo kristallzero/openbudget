@@ -4,7 +4,7 @@ OpenBudget is a self-hosted personal budgeting application. Copyright (C) 2026
 OpenBudget contributors. It is licensed under the GNU Affero General Public
 License v3.0 or later.
 
-This repository is the `0.1.0-dev` implementation. The responsive web app uses
+This checkout targets the first stable release, `0.1.0`. The responsive web app uses
 React Aria Components and an owned Material 3 Expressive UI kit. It supports
 English and Russian, light/dark themes, transactions, category trees,
 reporting, historical currency conversion and CSV/TSV/XLSX portability.
@@ -106,9 +106,10 @@ build and run instructions](android/README.md) and the [delivery plan](docs/andr
 The native SwiftUI app supports an offline budget and account sync. See the
 [iOS build and run instructions](ios/README.md).
 
-During `0.1.0-dev`, the API contract may change incompatibly. Apply the
-versioned database migrations when updating the server. API compatibility
-support begins with completed `0.1.0`.
+Use clients and the server from the same `0.1.0` release for the supported
+baseline. Stable `/api/v1` updates retain compatibility with released v1
+clients. Breaking API changes require a new API major. Apply the versioned
+database migrations when updating the server.
 
 ### Server and file settings
 
@@ -171,11 +172,15 @@ clears them on a successful sign-in.
 - `api/` — OpenAPI contract and its generated JSON copy
 - `backend/` — Go HTTP service
 - `web/` — React application
+- `desktop/` — Electron app with encrypted local workspaces
+- `android/` — Kotlin and Jetpack Compose client
+- `ios/` — SwiftUI client and Swift budgeting and sync code
 - `deployments/` — deployment configuration starting points
 - `docs/decisions/` — architectural decisions
 - `scripts/` — repository utility scripts
 
 See [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
+See [Releasing OpenBudget](docs/releasing.md) for update checks and release assets.
 
 ## Verification
 

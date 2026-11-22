@@ -150,23 +150,41 @@ let client = makeClient();
 
 async function checked<T>(request: Promise<T>): Promise<T> {
   const generation = serverGeneration;
-  const result = await request;
-  requireCurrentGeneration(generation);
-  return result;
+  try {
+    const result = await request;
+    requireCurrentGeneration(generation);
+    return result;
+  } catch (error) {
+    requireCurrentGeneration(generation);
+    if (error instanceof TypeError && document.documentElement.lang === "ru") {
+      throw new APIError("Не удалось связаться с сервером. Проверьте подключение и повторите попытку.", 0, "REQUEST_FAILED");
+    }
+    throw error;
+  }
 }
 
 function unwrap<T>(result: { data?: T; error?: ErrorResponse; response: Response }): T {
   if (result.response.ok) return result.data as T;
   const code = result.error?.error?.code ?? "REQUEST_FAILED";
   throw new APIError(
-    desktopError(code) ?? result.error?.error?.message ?? "Request failed.",
+    errorMessage(code, result.error?.error?.message, "Request failed."),
     result.response.status,
     code,
   );
 }
 
-function desktopError(code: string): string | undefined {
-  if (!getDesktopBridge() || document.documentElement.lang !== "ru") return;
+function errorMessage(code: string, message: string | undefined, fallback: string): string {
+  if (document.documentElement.lang !== "ru") return message || fallback;
+  switch (message) {
+    case "Cursor is invalid or the journal changed. Reload the first page.": return "Список операций изменился. Обновите страницу списка.";
+    case "Invalid email or password.": return "Неверный адрес электронной почты или пароль.";
+    case "Unsupported currency.": return "Эта валюта не поддерживается.";
+    case "Invalid amount or currency precision.": return "Проверьте сумму и число знаков после запятой.";
+    case "Description is too long.": return "Описание слишком длинное.";
+    case "Invalid manual rate.": return "Проверьте введённый курс.";
+    case "A confirmed exchange quote or manual rate is required.": return "Загрузите курс или укажите его вручную.";
+    case "Currency change requires confirmation.": return "Подтвердите изменение валюты.";
+  }
   switch (code) {
     case "DESKTOP_OFFLINE": return "Для этого действия нужно подключение к серверу.";
     case "DESKTOP_RATE_ONLINE": return "Подключитесь к серверу, чтобы изменить сумму или курс этой операции.";
@@ -174,6 +192,18 @@ function desktopError(code: string): string | undefined {
     case "DESKTOP_PENDING_LOGOUT": return "Перед выходом синхронизируйте локальные изменения или разберите конфликты.";
     case "DESKTOP_CURSOR_CHANGED": return "Список операций изменился. Обновите первую страницу.";
     case "DESKTOP_SERVER_CHANGED": return "Сервер изменился. Обновите данные и повторите действие.";
+    case "UNAUTHORIZED": return "Войдите в аккаунт ещё раз и повторите действие.";
+    case "NOT_FOUND": return "Запрошенные данные не найдены.";
+    case "VALIDATION_ERROR": return "Проверьте введённые данные и повторите попытку.";
+    case "CONFLICT": return "Данные конфликтуют с уже сохранёнными.";
+    case "PRECONDITION_FAILED": return "Данные были изменены. Обновите их и повторите действие.";
+    case "PRECONDITION_REQUIRED": return "Обновите данные перед сохранением.";
+    case "IDEMPOTENCY_CONFLICT": return "Эта операция уже была отправлена с другими данными.";
+    case "RATE_LIMITED": return "Слишком много запросов. Подождите и повторите попытку.";
+    case "REQUEST_TOO_LARGE": return "Файл превышает допустимый размер.";
+    case "SHEET_SELECTION_REQUIRED": return "Выберите лист для импорта.";
+    case "INTERNAL_ERROR": return "Сервер не смог выполнить операцию. Повторите попытку позже.";
+    default: return "Не удалось выполнить запрос. Повторите попытку.";
   }
 }
 
@@ -342,9 +372,9 @@ export type RecordMove = components["schemas"]["RecordMove"];
 export async function getExchangeQuote(currency: string, date: string): Promise<components["schemas"]["ExchangeQuote"]> {
   return unwrap(await checked(client.GET("/rates/quote", { params: { query: { currency, date } } })));
 }
-export async function listRecords(filters: RecordFilters | RecordType = { record_type: "all" }): Promise<components["schemas"]["RecordsPage"]> {
+export async function listRecords(filters: RecordFilters | RecordType = { record_type: "all" }, signal?: AbortSignal): Promise<components["schemas"]["RecordsPage"]> {
   const query = typeof filters === "string" ? { record_type: filters } : filters;
-  return unwrap(await checked(client.GET("/records", { params: { query } })));
+  return unwrap(await checked(client.GET("/records", { params: { query }, signal })));
 }
 export async function getRecord(recordID: number): Promise<RecordItem> {
   return unwrap(await checked(client.GET("/records/{record_id}", { params: { path: { record_id: recordID } } })));
@@ -389,7 +419,10 @@ export async function createImport(account: Account, file: File, format: "csv" |
   const raw = await response.text(); requireCurrentGeneration(generation);
   let data: { error?: { message?: string; code?: string }; sheets?: string[] } & Partial<ImportJob> = {};
   try { data = raw ? JSON.parse(raw) : {}; } catch { /* An old server may return plain text. */ }
-  if (!response.ok) throw new ImportUploadError(data.error?.message ?? "Import failed.", response.status, data.error?.code ?? "REQUEST_FAILED", data.sheets ?? []);
+  if (!response.ok) {
+    const code = data.error?.code ?? "REQUEST_FAILED";
+    throw new ImportUploadError(errorMessage(code, data.error?.message, "Import failed."), response.status, code, data.sheets ?? []);
+  }
   clearCreateKey(account, "import-upload", key);
   return data as ImportJob;
 }

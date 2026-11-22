@@ -74,6 +74,17 @@ public final class BudgetWorkspace {
     public var sourceIdentity: String { "ios:" + state.installationID.uuidString }
     public var pendingCount: Int { activeLink?.pending.count ?? 0 }
     public var lastSync: Date? { activeLink?.lastSync }
+    public var reportPeriod: BudgetReportPeriod? { state.reportPeriods?[state.active ?? "guest"] }
+
+    public func setReportPeriod(_ period: BudgetReportPeriod) throws {
+        guard let ledger else { throw BudgetWorkspaceFailure.notLoaded }
+        guard period.isValid else { throw BudgetLedgerError.date }
+        var candidate = state
+        var periods = candidate.reportPeriods ?? [:]
+        periods[state.active ?? "guest"] = period
+        candidate.reportPeriods = periods
+        try commit(candidate, ledger: ledger)
+    }
 
     public var conflicts: [BudgetSyncConflict] {
         guard let link = activeLink else { return [] }
@@ -116,6 +127,33 @@ public final class BudgetWorkspace {
             var candidate = state
             candidate.guest = draft
             try commit(candidate, ledger: draft)
+        }
+    }
+
+    public func moveTransaction(id: UUID, to date: String, placement: BudgetPlacement) throws {
+        try move({ try $0.moveTransaction(id: id, to: date, placement: placement) }) { updated in
+            updated.transactions.first(where: { $0.id == id }).map { .moveRecord($0, placement) }
+        }
+    }
+
+    public func moveCategory(id: UUID, under parent: UUID?, placement: BudgetPlacement) throws {
+        try move({ try $0.moveCategory(id: id, under: parent, placement: placement) }) { updated in
+            updated.categories.first(where: { $0.id == id }).map { .placeCategory($0, placement) }
+        }
+    }
+
+    private func move(_ edit: (inout BudgetLedger) throws -> Void, change: (BudgetLedger) -> BudgetEdit?) throws {
+        guard let ledger else { throw BudgetWorkspaceFailure.notLoaded }
+        var updated = ledger
+        try edit(&updated)
+        guard updated != ledger, let change = change(updated) else { return }
+        if var link = activeLink {
+            link.append(change)
+            try store(link)
+        } else {
+            var candidate = state
+            candidate.guest = updated
+            try commit(candidate, ledger: updated)
         }
     }
 
@@ -434,6 +472,15 @@ public final class BudgetWorkspace {
                 // This endpoint returns no rows. Leave the frozen write queued until
                 // its canonical revision has been downloaded.
                 try await acknowledgeCurrency(entry, using: server, connection: authenticated)
+            } else if entry.change.isCategoryMove || entry.change.isRecordMove {
+                // A move can compact sibling positions without changing their timestamps or ETags.
+                // Keep the idempotent write queued until the whole resulting order is durable.
+                guard let previous = activeLink?.snapshot else { throw BudgetServer.Failure.wrongAccount }
+                let refreshed = try await server.update(previous, using: authenticated)
+                guard var current = activeLink else { throw BudgetServer.Failure.wrongAccount }
+                try current.acknowledge(entry, receipt: receipt)
+                current.acceptSnapshot(refreshed)
+                try store(current)
             } else {
                 guard var latest = activeLink else { throw BudgetServer.Failure.wrongAccount }
                 try latest.acknowledge(entry, receipt: receipt)
@@ -548,7 +595,7 @@ public final class BudgetWorkspace {
         let target = guest.preferences.mainCurrency
         let foreign = guest.transactions.filter { $0.currency != target }
         let choices = Set(foreign.map { GuestRateRequest(currency: $0.currency, target: target, date: nil) } +
-                          foreign.filter { $0.savedRate(to: target)?.date != $0.date }
+                          foreign.filter { $0.savedRate(to: target) == nil || $0.isProvisionalRate(to: target) }
                             .map { GuestRateRequest(currency: $0.currency, target: target, date: $0.date) })
         let pending = scheduleRates(choices.sorted { ($0.date ?? "") > ($1.date ?? "") }) {
             "guest|\($0.currency)|\($0.target)|\($0.date ?? "latest")"
@@ -585,11 +632,14 @@ private struct GuestRateRequest: Hashable, Sendable {
                   let values = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   values["base"] as? String == currency, values["quote"] as? String == target,
                   let observation = values["date"] as? String, BudgetLedger.calendarDay(observation) != nil,
-                  date.map({ observation <= $0 }) ?? true,
+                  date.map({ requested in
+                      guard let end = BudgetLedger.calendarDay(requested), let start = BudgetLedger.calendarDay(observation) else { return false }
+                      return (0...7).contains(end - start)
+                  }) ?? true,
                   let number = values["rate"] as? NSNumber,
                   let rate = BudgetDecimal.normalize(number.stringValue, maxScale: 18, fixedScale: false)
             else { return nil }
-            return BudgetRateObservation(source: currency, target: target, date: observation, rate: rate)
+            return BudgetRateObservation(source: currency, target: target, date: observation, rate: rate, requestedDate: date)
         } catch { return nil }
     }
 }

@@ -122,6 +122,8 @@ public struct BudgetImportItem: Identifiable, Equatable, Sendable {
     let identity: BudgetPortableIdentity
     let conversion: BudgetRateObservation?
     let manualConversion: Bool
+    let provisionalConversion: Bool
+    let conversionSource: String?
     public fileprivate(set) var match: Match = .new
 
     public var id: Int { row }
@@ -301,7 +303,8 @@ public enum BudgetFiles {
             try candidate.saveTransaction(BudgetTransaction(
                 categoryID: categoryID, kind: item.kind, amount: item.amount,
                 currency: item.currency, date: item.date, note: item.description, portableIdentity: item.identity
-            ), importedRate: item.conversion, importedRateIsManual: item.manualConversion)
+            ), importedRate: item.conversion, importedRateIsManual: item.manualConversion,
+               importedRateIsProvisional: item.provisionalConversion, importedRateSource: item.conversionSource)
             imported += 1
         }
         ledger = candidate
@@ -402,7 +405,8 @@ public enum BudgetFiles {
         let conversion = try parseConversion(text("conversion"), source: currency, amount: amount)
         return BudgetImportItem(row: row, kind: kind, categoryPath: path, amount: amount, currency: currency,
                                 date: date, description: description, identity: identity,
-                                conversion: conversion?.rate, manualConversion: conversion?.manual ?? false)
+                                conversion: conversion?.rate, manualConversion: conversion?.source == "manual",
+                                provisionalConversion: conversion?.provisional ?? false, conversionSource: conversion?.source)
     }
 
     private struct Fingerprint: Hashable {
@@ -519,16 +523,16 @@ public enum BudgetFiles {
             return nil
         }
         let number = NSDecimalNumber(decimal: converted).stringValue
-        let status = rate.date == row.date ? nil : "provisional"
+        let status = row.isProvisionalRate(to: target) ? "provisional" : nil
         return FileConversion(sourceCurrency: row.currency, sourceAmount: row.amount, sourcePrecision: precision,
                               targetCurrency: target, rate: rate.rate, effectiveDate: rate.date, requestedDate: row.date,
-                              source: row.isManualRate(to: target) ? "manual" : "cached",
+                              source: row.conversionSource(to: target) ?? "cached",
                               status: status, convertedAmount: number)
     }
 
     private static func parseConversion(
         _ raw: String, source: String, amount: String
-    ) throws -> (rate: BudgetRateObservation, manual: Bool)? {
+    ) throws -> (rate: BudgetRateObservation, source: String, provisional: Bool)? {
         guard !trim(raw).isEmpty && trim(raw) != "null" else { return nil }
         guard let value = try? JSONDecoder().decode(FileConversion.self, from: Data(raw.utf8)),
               value.sourceCurrency == source, let precision = BudgetLedger.currencyPrecision(source),
@@ -545,8 +549,10 @@ public enum BudgetFiles {
             guard rate == "1" else { throw BudgetFileError.invalidConversion }
             return nil
         }
+        let knownSources: Set<String> = ["frankfurter", "manual", "imported", "cached"]
+        let provenance = value.source.flatMap { knownSources.contains($0) ? $0 : nil } ?? "imported"
         return (BudgetRateObservation(source: source, target: value.targetCurrency, date: observed, rate: rate),
-                value.source == "manual")
+                provenance, value.status == "provisional")
     }
 
     private static func fileDate(_ raw: String, system: ExcelDateSystem?) throws -> String {

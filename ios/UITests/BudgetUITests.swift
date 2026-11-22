@@ -54,6 +54,7 @@ final class BudgetUITests: XCTestCase {
 
         tap(app.buttons["overview-period"])
         tap(app.buttons["All time"].firstMatch)
+        tap(app.buttons["report-period-apply"])
         reveal(app.buttons["overview-category-details"], in: app)
         tap(app.buttons["overview-category-details"])
         XCTAssertTrue(app.navigationBars["Category report"].waitForExistence(timeout: 5))

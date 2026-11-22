@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.LocalDate
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
@@ -44,6 +45,48 @@ class BudgetRepositoryTest {
         val foreign = state.transactions.single { it.note == "Foreign amount" }
         assertEquals("100", foreign.amount)
         assertEquals("missing", foreign.conversion!!.status)
+    }
+
+    @Test
+    fun dateEditPreservesManualQuoteAndReportPeriodSurvivesRestart() = isolatedTest { context ->
+        val repository = repository(context)
+        repository.open()
+        repository.saveCategory("Groceries", "expense")
+        val draft = TransactionDraft(repository.state.value.categories.single().id, "10.00", "EUR", "2026-11-19",
+            manualRate = "1.5")
+        repository.saveTransaction(draft)
+        val id = repository.state.value.transactions.single().id
+
+        repository.saveTransaction(draft.copy(date = "2027-01-01", amount = "20.00", manualRate = null), id)
+        val period = BudgetReportSelection(ReportPeriod.YEAR, LocalDate.of(2027, 1, 1),
+            LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 19))
+        repository.saveReportPeriod(period)
+
+        val reopened = repository(context)
+        reopened.open()
+        val state = reopened.state.value
+        val conversion = requireNotNull(state.transactions.single().conversion)
+        assertEquals("2027-01-01", state.transactions.single().date)
+        assertEquals("2026-11-19", conversion.rateDate)
+        assertEquals("30.00", conversion.convertedAmount)
+        assertEquals("manual", conversion.source)
+        assertEquals(period, state.reportPeriod)
+        reopened.saveTransaction(draft.copy(date = "2027-01-01", amount = "20", manualRate = null), id)
+        assertEquals(state.transactions.single(), reopened.state.value.transactions.single())
+    }
+
+    @Test
+    fun dateEditOmitsDeferredRateAndRetainsProviderProvenance() {
+        val previous = conversionFor("10.00", "EUR", "USD", "2026-11-19",
+            jsonObject().apply { cacheRate("EUR", "USD", "2026-11-19", "1.5") }, null)
+            .put("provenance", jsonObject("provider" to "test"))
+        val current = conversionFor("10.00", "EUR", "USD", "2027-01-01", jsonObject(), null, previous)
+        val body = jsonObject()
+        body.writeConversion(jsonObject("currency" to "EUR", "occurred_on" to "2027-01-01", "conversion" to current),
+            jsonObject("currency" to "EUR", "occurred_on" to "2026-11-19", "conversion" to previous), null)
+        assertEquals("2026-11-19", current.getString("effective_date"))
+        assertEquals("test", current.getJSONObject("provenance").getString("provider"))
+        assertEquals(0, body.length())
     }
 
     @Test

@@ -57,17 +57,30 @@ struct BudgetCopy {
         case .rate: translated = "Введите положительный курс с точностью до 18 знаков после запятой."
         case .conversion: translated = "Результат пересчёта выходит за пределы допустимой точности."
         case .preferences: translated = "Выберите поддерживаемые язык, тему и формат даты."
+        case .placement: translated = "Выбранная позиция больше недоступна."
+        case .staleReview: translated = "Бюджет изменился. Проверьте пересчёт ещё раз."
+        case .currencyReview: translated = "Проверьте каждый ручной курс и подтвердите отсутствующие курсы."
         }
         return self(invalid.localizedDescription, translated)
+    }
+
+    func sort(_ key: BudgetSort) -> String {
+        switch key {
+        case .date: self("Transaction date and manual order", "Дата операции и ручной порядок")
+        case .created: self("Created date", "Дата создания")
+        case .modified: self("Modified date", "Дата изменения")
+        case .name: self("Name", "Название")
+        case .manual: self("Manual order", "Ручной порядок")
+        }
     }
 }
 
 enum ISODate {
-    static func formatter() -> DateFormatter {
+    static func formatter(timezone: String? = nil) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
+        formatter.timeZone = timezone.flatMap(TimeZone.init(identifier:)) ?? .current
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter
     }

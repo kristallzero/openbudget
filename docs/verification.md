@@ -1,4 +1,39 @@
-# Web and API verification
+# OpenBudget verification
+
+## 0.1.0 release candidate
+
+On 2026-11-22, the complete Go suite ran with separate disposable PostgreSQL
+18 repository and HTTP databases. Both migrations applied from scratch.
+The full up/down/up migration sequence passed. Aggregate Go statement
+coverage was **77.1%**.
+
+The web suite ran 137 tests. Coverage was **80.86%** statements,
+**76.27%** branches, **75.00%** functions, and **83.81%** lines.
+TypeScript, the production web and desktop renderer builds, both generated
+contract checks, and the agent adapter check passed. The Electron suite
+passed 43 tests, including the offline currency date-edit replay and
+GitHub manifest acceptance.
+
+Chromium exercised two built web bundles against synthetic test data.
+The detection and reload flow passed, including retaining a draft after
+canceling reload. The banner fit under the Overview heading at 1440 px,
+1024 px, and 360 px. These were browser viewport checks.
+
+The packaged ARM64 macOS app opened a guest budget with an isolated profile
+and showed version 0.1.0 and the manual update-check failure state offline.
+The DMG checksum verified. Windows x64 and Linux x64 packages were built for
+distribution. This run covers macOS desktop runtime.
+
+Android passed 6 JVM tests, lint and 15 instrumented tests on a clean API 35
+emulator, including the guest workflow, persisted report period, update
+checks with synthetic releases, and touch drag onto a category. The iOS Swift
+package passed 27 tests. The ARM64 iOS Simulator release build was signed and
+verified. Two XCUITests passed on an isolated iPhone 17 simulator running
+iOS 27.2. They cover the expanded reports and filtered journal, and the
+guest workflow across a cold restart with import/export screen navigation.
+Physical device acceptance and public distribution signing are separate steps.
+
+## Earlier web and API delivery
 
 Verification date: 2026-11-15. Version: `0.1.0-dev`.
 These results describe the implemented web/API delivery, not a published release.

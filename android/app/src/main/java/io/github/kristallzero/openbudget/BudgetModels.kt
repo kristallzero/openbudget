@@ -93,6 +93,8 @@ data class BudgetState(
     val mergeReview: MergeReview? = null,
     val ready: Boolean = false,
     val installationId: String = "",
+    internal val reportPeriod: BudgetReportSelection? = null,
+    internal val reportWorkspace: String = "",
 ) {
     val signedIn get() = account.id > 0
 }

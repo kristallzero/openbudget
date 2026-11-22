@@ -3,27 +3,26 @@ import OpenBudgetCore
 import SwiftUI
 
 struct BudgetOverview: View {
-    private enum Period: CaseIterable {
-        case month, year, all, custom
-    }
-
     private enum Details: Hashable { case categories, activity }
 
+    let budget: BudgetModel
     let ledger: BudgetLedger
     let copy: BudgetCopy
     let add: () -> Void
     let openJournal: (BudgetJournalFilter) -> Void
     let edit: (BudgetTransaction) -> Void
     @Environment(\.colorScheme) private var scheme
-    @State private var period = Period.month
-    @State private var from = Date.now
-    @State private var through = Date.now
+    @State private var editingPeriod = false
+    @State private var currencySettings = false
     @State private var details: Details?
 
     private var palette: BudgetPalette { BudgetPalette(dark: scheme == .dark) }
+    private var period: BudgetReportPeriod {
+        budget.workspace.reportPeriod ?? .current(timezone: ledger.preferences.timezone)
+    }
 
     var body: some View {
-        let dates = reportDates
+        let dates = period.bounds
         let report = ledger.report(from: dates?.lowerBound, through: dates?.upperBound)
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -61,54 +60,53 @@ struct BudgetOverview: View {
                 BudgetCategoryDetails(ledger: ledger, copy: copy, dates: dates, openJournal: openJournal)
             case .activity:
                 BudgetActivityDetails(ledger: ledger, copy: copy, dates: dates,
-                                      defaultInterval: period == .month ? .week : .month, openJournal: openJournal)
+                                      defaultInterval: period.mode == .month ? .week : .month, openJournal: openJournal)
             }
+        }
+        .sheet(isPresented: $editingPeriod) {
+            NavigationStack {
+                BudgetReportPeriodEditor(copy: copy, period: period, apply: budget.workspace.setReportPeriod)
+            }
+        }
+        .navigationDestination(isPresented: $currencySettings) {
+            Form {
+                BudgetMainCurrency(budget: budget, ledger: budget.ledger ?? ledger, copy: copy)
+            }
+            .navigationTitle(copy("Main currency", "Основная валюта"))
+            .budgetInlineTitle()
         }
     }
 
     private func periodSelector(currency: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Menu {
-                    ForEach(Period.allCases, id: \.self) { choice in
-                        Button(periodTitle(choice)) { period = choice }
-                    }
-                } label: {
-                    Label(periodTitle(period), systemImage: "chevron.down")
-                }
-                .buttonStyle(BudgetChipStyle(selected: true))
-                .accessibilityIdentifier("overview-period")
-                Text(copy("Totals in \(currency)", "Итоги в \(currency)"))
-                    .foregroundStyle(palette.muted).font(.subheadline)
-            }
-            if period == .custom {
-                DatePicker(copy("From", "С"), selection: $from, in: ...through, displayedComponents: .date)
-                DatePicker(copy("Through", "По"), selection: $through, in: from..., displayedComponents: .date)
-            }
+        ViewThatFits(in: .horizontal) {
+            HStack { periodActions(currency) }
+            VStack(alignment: .leading) { periodActions(currency) }
         }
     }
 
-    private func periodTitle(_ value: Period) -> String {
-        switch value {
-        case .month: return Date.now.formatted(.dateTime.month(.wide).year().locale(copy.locale))
-        case .year: return Date.now.formatted(.dateTime.year().locale(copy.locale))
+    @ViewBuilder private func periodActions(_ currency: String) -> some View {
+        Button { editingPeriod = true } label: {
+            Label(periodTitle, systemImage: "chevron.down")
+        }
+        .buttonStyle(BudgetChipStyle(selected: true))
+        .accessibilityIdentifier("overview-period")
+        Button(copy("Totals in \(currency)", "Итоги в \(currency)")) { currencySettings = true }
+            .buttonStyle(BudgetChipStyle())
+            .accessibilityLabel(copy("Totals in \(copy.locale.localizedString(forCurrencyCode: currency) ?? currency)",
+                                     "Итоги в валюте \(copy.locale.localizedString(forCurrencyCode: currency) ?? currency)"))
+    }
+
+    private var periodTitle: String {
+        switch period.mode {
+        case .month:
+            let day = period.bounds.flatMap { ISODate.day($0.lowerBound) } ?? .now
+            return day.formatted(.dateTime.month(.wide).year().locale(copy.locale))
+        case .year: return String(period.year)
         case .all: return copy("All time", "Всё время")
-        case .custom: return copy("Custom period", "Выбранный период")
+        case .custom:
+            return period.bounds.map { copy.reportDates($0, dateFormat: ledger.preferences.dateFormat) } ??
+                copy("Custom range", "Произвольный период")
         }
-    }
-
-    private var reportDates: ClosedRange<String>? {
-        let interval: DateInterval?
-        switch period {
-        case .month: interval = Calendar.current.dateInterval(of: .month, for: .now)
-        case .year: interval = Calendar.current.dateInterval(of: .year, for: .now)
-        case .all: return nil
-        case .custom: return ISODate.string(from)...ISODate.string(through)
-        }
-        guard let interval, let lastDay = Calendar.current.date(byAdding: .day, value: -1, to: interval.end) else {
-            return nil
-        }
-        return ISODate.string(interval.start)...ISODate.string(lastDay)
     }
 
     @ViewBuilder
@@ -221,5 +219,89 @@ struct BudgetOverview: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+}
+
+private struct BudgetReportPeriodEditor: View {
+    let copy: BudgetCopy
+    let apply: (BudgetReportPeriod) throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: BudgetReportPeriod
+    @State private var year: String
+    @State private var from: Date
+    @State private var through: Date
+    @State private var failure: String?
+
+    init(copy: BudgetCopy, period: BudgetReportPeriod, apply: @escaping (BudgetReportPeriod) throws -> Void) {
+        self.copy = copy
+        self.apply = apply
+        _draft = State(initialValue: period)
+        _year = State(initialValue: String(period.year))
+        _from = State(initialValue: ISODate.day(period.from) ?? .now)
+        _through = State(initialValue: ISODate.day(period.through) ?? .now)
+    }
+
+    var body: some View {
+        Form {
+            Section(copy("Range", "Диапазон")) {
+                ForEach(BudgetReportPeriod.Mode.allCases, id: \.self) { mode in
+                    Button { draft.mode = mode } label: {
+                        HStack {
+                            Text(modeName(mode))
+                            Spacer()
+                            if draft.mode == mode { Image(systemName: "checkmark").accessibilityHidden(true) }
+                        }
+                    }
+                    .accessibilityAddTraits(draft.mode == mode ? .isSelected : [])
+                }
+            }
+            if draft.mode == .month || draft.mode == .year {
+                Section {
+                    if draft.mode == .month {
+                        Picker(copy("Month", "Месяц"), selection: $draft.month) {
+                            ForEach(1...12, id: \.self) { month in
+                                let date = DateComponents(calendar: Calendar(identifier: .gregorian), year: 2024, month: month, day: 15).date
+                                Text(date?.formatted(.dateTime.month(.wide).locale(copy.locale)) ?? String(month)).tag(month)
+                            }
+                        }
+                    }
+                    TextField(copy("Year", "Год"), text: $year).decimalKeyboard()
+                }
+            }
+            if draft.mode == .custom {
+                DatePicker(copy("From", "С"), selection: $from, displayedComponents: .date)
+                DatePicker(copy("Through", "По"), selection: $through, displayedComponents: .date)
+            }
+            if let failure { Text(failure).foregroundStyle(.red) }
+        }
+        .navigationTitle(copy("Report period", "Период отчёта"))
+        .budgetInlineTitle()
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button(copy("Cancel", "Отмена")) { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(copy("Apply", "Применить"), action: confirm)
+                    .accessibilityIdentifier("report-period-apply")
+            }
+        }
+    }
+
+    private func modeName(_ mode: BudgetReportPeriod.Mode) -> String {
+        switch mode {
+        case .month: copy("Month", "Месяц")
+        case .year: copy("Year", "Год")
+        case .custom: copy("Custom range", "Произвольный период")
+        case .all: copy("All time", "Всё время")
+        }
+    }
+
+    private func confirm() {
+        if draft.mode == .year || draft.mode == .month { draft.year = Int(year) ?? 0 }
+        draft.from = ISODate.string(from)
+        draft.through = ISODate.string(through)
+        do {
+            guard draft.isValid else { throw BudgetLedgerError.date }
+            try apply(draft)
+            dismiss()
+        } catch { failure = copy.validation(error) }
     }
 }

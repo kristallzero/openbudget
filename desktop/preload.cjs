@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld("openbudgetDesktop", {
   request: (request) => ipcRenderer.invoke("openbudget:request", request),
   status: () => ipcRenderer.invoke("openbudget:status"),
   sync: () => ipcRenderer.invoke("openbudget:sync"),
+  checkUpdate: (manual) => ipcRenderer.invoke("openbudget:check-update", manual),
+  openRelease: (version) => ipcRenderer.invoke("openbudget:open-release", version),
   mergePreview: () => ipcRenderer.invoke("openbudget:merge-preview"),
   merge: (choice) => ipcRenderer.invoke("openbudget:merge", choice),
   resolve: (id, action) => ipcRenderer.invoke("openbudget:resolve", id, action),

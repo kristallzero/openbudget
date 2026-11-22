@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,8 +45,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
-private enum class ReportPeriod { MONTH, YEAR, ALL, CUSTOM }
-
 @Composable
 internal fun OverviewScreen(
     state: BudgetState,
@@ -55,28 +54,19 @@ internal fun OverviewScreen(
     onEdit: (BudgetTransaction) -> Unit,
     onCategoryReport: (JournalFilter) -> Unit,
     onSeriesReport: (JournalFilter, BudgetReportInterval) -> Unit,
+    onPeriod: (BudgetReportSelection) -> Unit,
+    updateVersion: String?,
+    onOpenRelease: () -> Unit,
+    onDismissUpdate: () -> Unit,
 ) {
     val t = LocalBudgetCopy.current
     val preferences = state.account.preferences
     val today = budgetToday(preferences)
-    var period by rememberSaveable { mutableStateOf(ReportPeriod.MONTH) }
-    var periodOpen by rememberSaveable { mutableStateOf(false) }
-    var monthOffset by rememberSaveable { mutableStateOf(0) }
-    var startDraft by rememberSaveable { mutableStateOf(today.withDayOfMonth(1).toString()) }
-    var endDraft by rememberSaveable { mutableStateOf(today.toString()) }
-    val shownMonth = YearMonth.from(today).plusMonths(monthOffset.toLong())
-    val start = when (period) {
-        ReportPeriod.MONTH -> shownMonth.atDay(1)
-        ReportPeriod.YEAR -> today.withDayOfYear(1)
-        ReportPeriod.CUSTOM -> runCatching { LocalDate.parse(startDraft) }.getOrNull()
-        ReportPeriod.ALL -> null
-    }
-    val end = when (period) {
-        ReportPeriod.MONTH -> shownMonth.atEndOfMonth()
-        ReportPeriod.YEAR -> today.withDayOfYear(today.lengthOfYear())
-        ReportPeriod.CUSTOM -> runCatching { LocalDate.parse(endDraft) }.getOrNull()
-        ReportPeriod.ALL -> null
-    }
+    val period = state.reportPeriod ?: BudgetReportSelection(
+        ReportPeriod.MONTH, today, today.withDayOfMonth(1), today,
+    )
+    var periodOpen by rememberSaveable(state.reportWorkspace) { mutableStateOf(false) }
+    val (start, end) = period.bounds()
     val report = remember(state.transactions, state.categories, preferences, start, end) { budgetReport(state, start, end) }
     val names = remember(state.categories) { state.categories.associate { it.id to it.name } }
     val recent = remember(state.transactions) {
@@ -90,9 +80,11 @@ internal fun OverviewScreen(
     val netColor = if (report.net.signum() < 0) expense else income
     val netInk = if (LocalBudgetDark.current) MaterialTheme.colorScheme.background else Color.White
 
-    fun label(value: ReportPeriod) = when (value) {
-        ReportPeriod.MONTH -> shownMonth.format(DateTimeFormatter.ofPattern("LLLL yyyy", t.locale)).replaceFirstChar { it.titlecase(t.locale) }
-        ReportPeriod.YEAR -> today.year.toString()
+    fun monthLabel(month: YearMonth) = month.format(DateTimeFormatter.ofPattern("LLLL yyyy", t.locale))
+        .replaceFirstChar { it.titlecase(t.locale) }
+    val periodLabel = when (period.mode) {
+        ReportPeriod.MONTH -> monthLabel(YearMonth.from(period.reference))
+        ReportPeriod.YEAR -> period.reference.year.toString()
         ReportPeriod.ALL -> t("All time", "Всё время")
         ReportPeriod.CUSTOM -> t("Custom period", "Выбранный период")
     }
@@ -102,10 +94,13 @@ internal fun OverviewScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        if (updateVersion != null) item(key = "application-update") {
+            BudgetUpdateBanner(updateVersion, onOpenRelease, onDismissUpdate)
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(
-                    selected = true, onClick = { periodOpen = true }, label = { Text(label(period)) },
+                    selected = true, onClick = { periodOpen = true }, label = { Text(periodLabel) },
                     modifier = Modifier.testTag("report-period"),
                 )
                 FilterChip(
@@ -159,7 +154,7 @@ internal fun OverviewScreen(
                 SectionTitle(t("Income and expenses", "Доходы и расходы"))
                 TextButton(
                     onClick = {
-                        onSeriesReport(filter, if (period == ReportPeriod.MONTH) BudgetReportInterval.WEEK else BudgetReportInterval.MONTH)
+                        onSeriesReport(filter, if (period.mode == ReportPeriod.MONTH) BudgetReportInterval.WEEK else BudgetReportInterval.MONTH)
                     }, modifier = Modifier.testTag("series-report-details"),
                 ) { Text(t("View details", "Подробнее")) }
                 SeriesChart(daily, report.currency, preferences) { bucket ->
@@ -185,11 +180,14 @@ internal fun OverviewScreen(
         }
     }
 
-    if (periodOpen) {
-        var picked by remember { mutableStateOf(period) }
-        var pickedMonth by remember { mutableStateOf(monthOffset) }
-        var from by remember { mutableStateOf(startDraft) }
-        var until by remember { mutableStateOf(endDraft) }
+    if (periodOpen) key(state.reportWorkspace) {
+        var picked by rememberSaveable { mutableStateOf(period.mode) }
+        var month by rememberSaveable { mutableStateOf(YearMonth.from(period.reference).toString()) }
+        var year by rememberSaveable { mutableStateOf(period.reference.year.toString()) }
+        var from by rememberSaveable { mutableStateOf(period.from.toString()) }
+        var until by rememberSaveable { mutableStateOf(period.until.toString()) }
+        val chosenYear = year.toIntOrNull()?.takeIf { it in 1..9999 }
+        val chosenMonth = YearMonth.parse(month)
         AlertDialog(
             onDismissRequest = { periodOpen = false }, title = { Text(t("Reporting period", "Период отчёта")) },
             text = {
@@ -198,19 +196,27 @@ internal fun OverviewScreen(
                         ReportPeriod.entries.map { it to when (it) {
                             ReportPeriod.MONTH -> t("Month", "Месяц")
                             ReportPeriod.YEAR -> t("Year", "Год")
-                            else -> label(it)
+                            ReportPeriod.ALL -> t("All time", "Всё время")
+                            ReportPeriod.CUSTOM -> t("Custom period", "Выбранный период")
                         } }) { picked = it }
                     if (picked == ReportPeriod.MONTH) {
-                        val preview = YearMonth.from(today).plusMonths(pickedMonth.toLong())
-                        Text(preview.format(DateTimeFormatter.ofPattern("LLLL yyyy", t.locale)).replaceFirstChar { it.titlecase(t.locale) })
+                        Text(monthLabel(chosenMonth))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton(onClick = { pickedMonth-- }, modifier = Modifier.testTag("previous-report-month")) {
+                            TextButton(onClick = { month = chosenMonth.minusMonths(1).toString() },
+                                enabled = chosenMonth > YearMonth.of(1, 1), modifier = Modifier.testTag("previous-report-month")) {
                                 Text(t("Previous", "Предыдущий"))
                             }
-                            TextButton(onClick = { pickedMonth++ }, modifier = Modifier.testTag("next-report-month")) {
+                            TextButton(onClick = { month = chosenMonth.plusMonths(1).toString() },
+                                enabled = chosenMonth < YearMonth.of(9999, 12), modifier = Modifier.testTag("next-report-month")) {
                                 Text(t("Next", "Следующий"))
                             }
                         }
+                    }
+                    if (picked == ReportPeriod.YEAR) {
+                        BudgetField(year, { year = it.filter { digit -> digit in '0'..'9' }.take(4) },
+                            t("Year", "Год"), "report-year",
+                            options = androidx.compose.foundation.text.KeyboardOptions(
+                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
                     }
                     if (picked == ReportPeriod.CUSTOM) {
                         BudgetDate(from, t("From", "С"), "report-start", preferences, { from = it })
@@ -219,12 +225,20 @@ internal fun OverviewScreen(
                 }
             },
             confirmButton = { TextButton(onClick = {
-                period = picked
-                monthOffset = pickedMonth
-                startDraft = from
-                endDraft = until
+                val reference = when (picked) {
+                    ReportPeriod.MONTH -> chosenMonth.atDay(1)
+                    ReportPeriod.YEAR -> LocalDate.of(requireNotNull(chosenYear), 1, 1)
+                    else -> period.reference
+                }
+                val startDate = if (picked == ReportPeriod.CUSTOM) LocalDate.parse(from) else period.from
+                val endDate = if (picked == ReportPeriod.CUSTOM) LocalDate.parse(until) else period.until
+                onPeriod(BudgetReportSelection(picked, reference, startDate, endDate))
                 periodOpen = false
-            }, enabled = picked != ReportPeriod.CUSTOM || from <= until) { Text(t("Apply", "Применить")) } },
+            }, enabled = when (picked) {
+                ReportPeriod.CUSTOM -> from <= until
+                ReportPeriod.YEAR -> chosenYear != null
+                else -> true
+            }, modifier = Modifier.testTag("apply-report-period")) { Text(t("Apply", "Применить")) } },
             dismissButton = { TextButton(onClick = { periodOpen = false }) { Text(t("Cancel", "Отмена")) } },
         )
     }

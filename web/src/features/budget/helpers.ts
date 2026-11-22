@@ -21,10 +21,13 @@ export function formatMoney(value: number): string {
   }).format(value);
 }
 
-export function todayLocal(): string {
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, "0");
-  const day = String(today.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+export function todayLocal(timezone?: string, today = new Date()): string {
+  const format = (timeZone?: string) => {
+    const pieces = new Intl.DateTimeFormat("en", {
+      timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    }).formatToParts(today);
+    return ["year", "month", "day"].map((part) => pieces.find(({ type }) => type === part)?.value).join("-");
+  };
+  try { return format(timezone); }
+  catch { return format("UTC"); }
 }

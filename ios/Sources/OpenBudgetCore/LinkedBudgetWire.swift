@@ -14,12 +14,9 @@ extension BudgetLink {
             return BudgetWireMutation(method: "PATCH", path: "/categories/\(try serverCategory(row.id))",
                                       body: try encoded(["name": row.name]), key: key, etag: try required(tag), result: .category)
         case let .moveCategory(row):
-            let id = try serverCategory(row.id)
-            let parent = try row.parentID.map(serverCategory)
-            let parentValue: Any = parent.map { $0 as Any } ?? NSNull()
-            return BudgetWireMutation(method: "POST", path: "/categories/\(id)/move",
-                                      body: try encoded(["parent_id": parentValue, "order_revision": try required(pending.orderRevision)]),
-                                      key: key, etag: try required(tag), result: .categoryMove)
+            return try categoryMove(row, placement: .end, pending: pending)
+        case let .placeCategory(row, placement):
+            return try categoryMove(row, placement: placement, pending: pending)
         case let .deleteCategory(row, branch, records):
             let categories = try branch.map(serverCategory).sorted()
             let removed = try records.map(serverRecord).sorted()
@@ -33,6 +30,11 @@ extension BudgetLink {
             let body = try recordBody(row, previous: previous, target: target)
             return BudgetWireMutation(method: id == nil ? "POST" : "PATCH", path: id.map { "/records/\($0)" } ?? "/records",
                                       body: try encoded(body), key: key, etag: id == nil ? nil : try required(tag), result: .record)
+        case let .moveRecord(row, placement):
+            var fields: [String: Any] = ["occurred_on": row.date, "order_revision": try required(pending.orderRevision)]
+            try addPlacement(placement, resolve: serverRecord, to: &fields)
+            return BudgetWireMutation(method: "POST", path: "/records/\(try serverRecord(row.id))/move",
+                                      body: try encoded(fields), key: key, etag: try required(tag), result: .recordMove)
         case let .deleteRecord(row):
             return BudgetWireMutation(method: "DELETE", path: "/records/\(try serverRecord(row.id))", key: key,
                                       etag: try required(tag))
@@ -41,6 +43,10 @@ extension BudgetLink {
             if from.theme != to.theme { fields["theme"] = to.theme }
             if from.language != to.language { fields["language"] = to.language }
             if from.dateFormat != to.dateFormat { fields["date_format"] = to.dateFormat }
+            if from.recordSort != to.recordSort { fields["record_sort"] = (to.recordSort ?? .date).rawValue }
+            if from.recordAscending != to.recordAscending { fields["record_sort_direction"] = to.recordAscending == true ? "asc" : "desc" }
+            if from.categorySort != to.categorySort { fields["category_sort"] = (to.categorySort ?? .manual).rawValue }
+            if from.categoryAscending != to.categoryAscending { fields["category_sort_direction"] = to.categoryAscending == false ? "desc" : "asc" }
             return BudgetWireMutation(method: "PATCH", path: "/account", body: try encoded(["preferences": fields]),
                                       key: key, etag: try required(tag), result: .account)
         case let .currency(from, to, rows):
@@ -64,6 +70,24 @@ extension BudgetLink {
         }
     }
 
+    private func categoryMove(_ row: BudgetCategory, placement: BudgetPlacement,
+                              pending: BudgetPendingEdit) throws -> BudgetWireMutation {
+        let parent: Any = try row.parentID.map { try serverCategory($0) as Any } ?? NSNull()
+        var fields = ["parent_id": parent, "order_revision": try required(pending.orderRevision)]
+        try addPlacement(placement, resolve: serverCategory, to: &fields)
+        return BudgetWireMutation(method: "POST", path: "/categories/\(try serverCategory(row.id))/move",
+                                  body: try encoded(fields), key: pending.id, etag: try required(pending.etag), result: .categoryMove)
+    }
+
+    private func addPlacement(_ placement: BudgetPlacement, resolve: (UUID) throws -> Int64,
+                              to fields: inout [String: Any]) throws {
+        switch placement {
+        case let .before(id): fields["before_id"] = try resolve(id)
+        case let .after(id): fields["after_id"] = try resolve(id)
+        case .end: break
+        }
+    }
+
     private func recordBody(_ row: BudgetTransaction, previous: BudgetTransaction?, target: String) throws -> [String: Any] {
         var body: [String: Any] = [:]
         if previous?.categoryID != row.categoryID { body["category_id"] = try serverCategory(row.categoryID) }
@@ -77,7 +101,7 @@ extension BudgetLink {
         if let rate = row.savedRate(to: target), row.isManualRate(to: target),
            previous?.savedRate(to: target) != rate || previous?.isManualRate(to: target) != true {
             body["manual_rate"] = rate.rate
-        } else if row.currency != target, previous == nil || previous?.currency != row.currency || previous?.date != row.date {
+        } else if row.currency != target, previous == nil || previous?.currency != row.currency {
             let rate = row.savedRate(to: target)
             body["deferred_conversion"] = rate.map { ["rate": $0.rate, "effective_date": $0.date] } ?? [:]
         }

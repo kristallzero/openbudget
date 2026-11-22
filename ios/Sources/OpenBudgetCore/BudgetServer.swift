@@ -325,9 +325,12 @@ public struct BudgetServer: Sendable {
             return .category(try decode(Category.self, from: body))
         case .categoryMove:
             let move = try decode(CategoryMoveReply.self, from: body)
-            return .category(move.category)
+            return .categoryMove(move.category, order: move.orderRevision)
         case .record:
             return .record(try decode(Record.self, from: body))
+        case .recordMove:
+            let move = try decode(RecordMoveReply.self, from: body)
+            return .recordMove(move.record, order: move.orderRevision)
         case .account:
             var account = try decode(Account.self, from: body)
             guard account.id == connection.session.accountID,
@@ -343,7 +346,7 @@ public struct BudgetServer: Sendable {
 }
 
 struct BudgetWireMutation: Codable, Equatable, Sendable {
-    enum Result: String, Codable, Sendable { case category, categoryMove, record, account, none }
+    enum Result: String, Codable, Sendable { case category, categoryMove, record, recordMove, account, none }
 
     let method: String
     let path: String
@@ -356,14 +359,16 @@ struct BudgetWireMutation: Codable, Equatable, Sendable {
 
 enum BudgetWriteReceipt: Sendable {
     case category(BudgetServer.Category)
+    case categoryMove(BudgetServer.Category, order: String)
     case record(BudgetServer.Record)
+    case recordMove(BudgetServer.Record, order: String)
     case account(BudgetServer.Account, sessionsRevoked: Bool)
     case none
 
     var etag: String? {
         switch self {
-        case let .category(row): row.etag
-        case let .record(row): row.etag
+        case let .category(row), let .categoryMove(row, _): row.etag
+        case let .record(row), let .recordMove(row, _): row.etag
         case let .account(account, _): account.etag
         case .none: nil
         }
@@ -373,6 +378,16 @@ enum BudgetWriteReceipt: Sendable {
 private extension BudgetServer {
     struct CategoryMoveReply: Decodable {
         let category: Category
+        let orderRevision: String
+
+        enum CodingKeys: String, CodingKey { case category, orderRevision = "order_revision" }
+    }
+
+    struct RecordMoveReply: Decodable {
+        let record: Record
+        let orderRevision: String
+
+        enum CodingKeys: String, CodingKey { case record, orderRevision = "order_revision" }
     }
 
     struct TokenPayload: Decodable {

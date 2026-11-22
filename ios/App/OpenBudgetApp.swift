@@ -32,6 +32,28 @@ final class BudgetModel {
 
     func apply(_ edit: (inout BudgetLedger) throws -> Void) throws {
         try workspace.apply(edit)
+        syncLinked()
+    }
+
+    func setPreference<Value>(_ path: WritableKeyPath<BudgetPreferences, Value>, to value: Value) throws {
+        try apply {
+            var preferences = $0.preferences
+            preferences[keyPath: path] = value
+            try $0.updatePreferences(preferences)
+        }
+    }
+
+    func moveTransaction(_ id: UUID, to date: String, placement: BudgetPlacement) throws {
+        try workspace.moveTransaction(id: id, to: date, placement: placement)
+        syncLinked()
+    }
+
+    func moveCategory(_ id: UUID, under parent: UUID?, placement: BudgetPlacement) throws {
+        try workspace.moveCategory(id: id, under: parent, placement: placement)
+        syncLinked()
+    }
+
+    private func syncLinked() {
         if workspace.account != nil { Task { await workspace.sync() } }
     }
 }
@@ -61,7 +83,7 @@ private struct BudgetHome: View {
             if let ledger = budget.ledger {
                 TabView(selection: $tab) {
                     NavigationStack {
-                        BudgetOverview(ledger: ledger, copy: copy, add: { editor = .init(record: nil) }, openJournal: { selection in
+                        BudgetOverview(budget: budget, ledger: ledger, copy: copy, add: { editor = .init(record: nil) }, openJournal: { selection in
                             journalFilter = selection
                             tab = .transactions
                         }, edit: { editor = .init(record: $0) })

@@ -1,6 +1,5 @@
 import { I18nProvider } from "react-aria-components";
-import { useIsMutating, useQueryClient } from "@tanstack/react-query";
-import { UpdateNotice } from "../components/UpdateNotice";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { getAccount, restoreSession } from "../api/client";
@@ -11,7 +10,6 @@ import { BudgetDashboard } from "../features/budget/BudgetDashboard";
 import { Button } from "../components/ui";
 
 export function HomePage() {
-  const isBusy = useIsMutating() > 0;
   const [account, setAccount] = useState<Account>();
   const [restoring, setRestoring] = useState(true);
   const [signingIn, setSigningIn] = useState(false);
@@ -69,7 +67,6 @@ export function HomePage() {
     }} />
   </>;
   return <I18nProvider locale={account.preferences.language === "ru" ? "ru-RU" : "en-US"}>
-    {!desktop && <UpdateNotice language={account.preferences.language} isBusy={isBusy} />}
     <BudgetDashboard key={account.id} account={account} onAccountChange={setAccount} onSignIn={() => setSigningIn(true)}
       onSignedOut={() => { if (desktop) void getAccount().then(setAccount).catch(() => setAccount(undefined)); else setAccount(undefined); }} />
   </I18nProvider>;

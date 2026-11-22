@@ -1,5 +1,58 @@
 import Foundation
 
+public struct BudgetReportPeriod: Codable, Equatable, Sendable {
+    public enum Mode: String, Codable, CaseIterable, Sendable { case month, year, custom, all }
+
+    public var mode: Mode
+    public var year: Int
+    public var month: Int
+    public var from: String
+    public var through: String
+
+    public init(mode: Mode, year: Int, month: Int, from: String, through: String) {
+        self.mode = mode
+        self.year = year
+        self.month = month
+        self.from = from
+        self.through = through
+    }
+
+    public static func current(now: Date = .now, timezone: String? = nil) -> Self {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timezone.flatMap(TimeZone.init(identifier:)) ?? .current
+        let parts = calendar.dateComponents([.year, .month, .day], from: now)
+        let year = parts.year ?? 1970
+        let month = parts.month ?? 1
+        return Self(mode: .month, year: year, month: month, from: day(year, month, 1),
+                    through: day(year, month, parts.day ?? 1))
+    }
+
+    public var bounds: ClosedRange<String>? {
+        switch mode {
+        case .all: return nil
+        case .custom:
+            guard BudgetLedger.calendarDay(from) != nil, BudgetLedger.calendarDay(through) != nil, from <= through else { return nil }
+            return from...through
+        case .year:
+            guard (1...9999).contains(year) else { return nil }
+            return Self.day(year, 1, 1)...Self.day(year, 12, 31)
+        case .month:
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+            guard (1...9999).contains(year), (1...12).contains(month),
+                  let start = calendar.date(from: DateComponents(year: year, month: month, day: 1)),
+                  let days = calendar.range(of: .day, in: .month, for: start) else { return nil }
+            return Self.day(year, month, 1)...Self.day(year, month, days.count)
+        }
+    }
+
+    public var isValid: Bool { mode == .all || bounds != nil }
+
+    private static func day(_ year: Int, _ month: Int, _ day: Int) -> String {
+        String(format: "%04d-%02d-%02d", year, month, day)
+    }
+}
+
 public struct BudgetCategoryAmount: Identifiable, Sendable {
     public struct ID: Hashable, Sendable {
         public let categoryID: UUID

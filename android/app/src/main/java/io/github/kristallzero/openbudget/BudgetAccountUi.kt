@@ -276,6 +276,9 @@ internal fun SettingsScreen(
     launch: BudgetAction,
     updateCredentials: suspend (String?, String?, String?) -> Boolean,
     onCredentialsChanged: () -> Unit,
+    updateState: BudgetUpdateState,
+    onOpenRelease: () -> Unit,
+    onCheckUpdates: () -> Unit,
 ) {
     val t = LocalBudgetCopy.current
     val current = state.account.preferences
@@ -321,6 +324,7 @@ internal fun SettingsScreen(
                 Button(onSignIn, Modifier.fillMaxWidth().testTag("settings-sign-in")) { Text(t("Sign in", "Войти")) }
             }
         }
+        BudgetUpdateSettings(updateState, onCheckUpdates, onOpenRelease)
     }
     if (timezoneOpen) {
         var query by rememberSaveable { mutableStateOf("") }

@@ -2,6 +2,35 @@ package io.github.kristallzero.openbudget
 
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.YearMonth
+import org.json.JSONObject
+
+enum class ReportPeriod { MONTH, YEAR, ALL, CUSTOM }
+
+data class BudgetReportSelection(
+    val mode: ReportPeriod,
+    val reference: LocalDate,
+    val from: LocalDate,
+    val until: LocalDate,
+) {
+    internal fun bounds(): Pair<LocalDate?, LocalDate?> = when (mode) {
+        ReportPeriod.MONTH -> YearMonth.from(reference).let { it.atDay(1) to it.atEndOfMonth() }
+        ReportPeriod.YEAR -> reference.withDayOfYear(1) to reference.withDayOfYear(reference.lengthOfYear())
+        ReportPeriod.CUSTOM -> from to until
+        ReportPeriod.ALL -> null to null
+    }
+
+    internal fun toJson(): JSONObject = jsonObject(
+        "mode" to mode.name, "reference" to reference.toString(), "from" to from.toString(), "until" to until.toString()
+    )
+}
+
+internal fun JSONObject.toReportPeriod(): BudgetReportSelection? = runCatching {
+    BudgetReportSelection(ReportPeriod.valueOf(getString("mode")), LocalDate.parse(getString("reference")),
+        LocalDate.parse(getString("from")), LocalDate.parse(getString("until"))).also {
+        require(it.from <= it.until && listOf(it.reference, it.from, it.until).all { date -> date.year in 1..9999 })
+    }
+}.getOrNull()
 
 data class BudgetTotals(
     val income: BigDecimal = BigDecimal.ZERO,

@@ -6,6 +6,7 @@ struct BudgetWorkspaceState: Codable, Sendable {
     var guest = BudgetLedger()
     var links: [String: BudgetLink] = [:]
     var active: String?
+    var reportPeriods: [String: BudgetReportPeriod]?
 }
 
 struct BudgetLink: Codable, Sendable {
@@ -44,7 +45,10 @@ struct BudgetLink: Codable, Sendable {
     func projection() -> BudgetLedger {
         var categories = Dictionary(uniqueKeysWithValues: snapshot.categories.values.map { row in
             let id = categoryID(row.id)
-            return (id, BudgetCategory(id: id, name: row.name, kind: row.kind.local, parentID: row.parentID.map(categoryID)))
+            var category = BudgetCategory(id: id, name: row.name, kind: row.kind.local, parentID: row.parentID.map(categoryID),
+                                          createdAt: serverDate(row.createdAt), updatedAt: serverDate(row.updatedAt))
+            category.remoteID = row.id
+            return (id, category)
         })
         var records = Dictionary(uniqueKeysWithValues: snapshot.records.values.map { row in
             let record = localRecord(row)
@@ -59,26 +63,56 @@ struct BudgetLink: Codable, Sendable {
             case let .createCategory(row):
                 if categories.updateValue(row, forKey: row.id) == nil { categoryOrder.append(row.id) }
             case let .renameCategory(row):
-                if categories[row.id] != nil { categories[row.id]?.name = row.name }
-            case let .moveCategory(row):
+                if categories[row.id] != nil {
+                    categories[row.id]?.name = row.name
+                    categories[row.id]?.updatedAt = row.updatedAt
+                }
+            case let .moveCategory(row), let .placeCategory(row, .end):
                 if categories[row.id] != nil {
                     categories[row.id]?.parentID = row.parentID
+                    categories[row.id]?.updatedAt = row.updatedAt
                     categoryOrder.removeAll { $0 == row.id }
                     categoryOrder.append(row.id)
+                }
+            case let .placeCategory(row, placement):
+                if categories[row.id] != nil, let anchor = placement.anchor, categories[anchor] != nil {
+                    categories[row.id]?.parentID = row.parentID
+                    categories[row.id]?.updatedAt = row.updatedAt
+                    categoryOrder = BudgetLedger.placed(row.id, in: categoryOrder, at: placement)
                 }
             case let .deleteCategory(_, branch, removed):
                 branch.forEach { categories[$0] = nil }
                 removed.forEach { records[$0] = nil }
             case let .writeRecord(row, _, _):
-                if records.updateValue(row, forKey: row.id) == nil { recordOrder.append(row.id) }
+                if records.updateValue(row, forKey: row.id)?.date != row.date {
+                    recordOrder.removeAll { $0 == row.id }
+                    recordOrder.append(row.id)
+                }
+            case let .moveRecord(row, placement):
+                if records[row.id] != nil, placement.anchor.map({ records[$0] != nil }) ?? true {
+                    records[row.id] = row
+                    recordOrder = BudgetLedger.placed(row.id, in: recordOrder, at: placement)
+                }
             case let .deleteRecord(row):
                 records[row.id] = nil
             case let .preferences(from, to):
                 if from.language != to.language { preferences.language = to.language }
                 if from.theme != to.theme { preferences.theme = to.theme }
                 if from.dateFormat != to.dateFormat { preferences.dateFormat = to.dateFormat }
-            case let .currency(_, target, _):
+                if from.recordSort != to.recordSort { preferences.recordSort = to.recordSort }
+                if from.recordAscending != to.recordAscending { preferences.recordAscending = to.recordAscending }
+                if from.categorySort != to.categorySort { preferences.categorySort = to.categorySort }
+                if from.categoryAscending != to.categoryAscending { preferences.categoryAscending = to.categoryAscending }
+            case let .currency(_, target, reviewed):
                 preferences.mainCurrency = target
+                for item in reviewed {
+                    guard var row = records[item.id], let rate = item.rate else { continue }
+                    let retained = row.savedRate(to: target) == rate
+                    row.setRate(rate, retaining: row, manual: item.manual,
+                                provisional: !item.manual && (!retained || row.isProvisionalRate(to: target)),
+                                provenance: item.manual ? "manual" : retained ? row.conversionSource(to: target) : "cached")
+                    records[item.id] = row
+                }
             }
         }
         let visibleRecords = recordOrder.compactMap { records[$0] }.filter { categories[$0.categoryID] != nil }
@@ -100,13 +134,16 @@ struct BudgetLink: Codable, Sendable {
                                     amount: server.amount, currency: server.currency, date: server.occurredOn,
                                     note: server.description ?? "",
                                     portableIdentity: portableIdentities[id] ?? BudgetPortableIdentity(
-                                        source: snapshot.origin.absoluteString, account: String(snapshot.account.id), id: String(server.id)))
+                                        source: snapshot.origin.absoluteString, account: String(snapshot.account.id), id: String(server.id)),
+                                    createdAt: serverDate(server.createdAt), updatedAt: serverDate(server.updatedAt))
         var result = row
+        result.remoteID = server.id
         let previous = rateHistory[id].flatMap { item in
-            item.currency == row.currency && item.date == row.date ? item : nil
+            item.currency == row.currency ? item : nil
         }
         if let observation = server.conversion.observation, observation.source != observation.target {
-            result.setRate(observation, retaining: previous, manual: server.conversion.source == "manual")
+            result.setRate(observation, retaining: previous, manual: server.conversion.source == "manual",
+                           provisional: server.conversion.status == "provisional", provenance: server.conversion.source)
         } else {
             // Retain earlier targets, including when the current conversion is an identity.
             var previous = previous
@@ -125,7 +162,7 @@ struct BudgetLink: Codable, Sendable {
         }
         for row in snapshot.records.values {
             let updated = next.records[row.id]
-            if updated?.currency != row.currency || updated?.occurredOn != row.occurredOn {
+            if updated?.currency != row.currency {
                 rateHistory[recordID(row.id)] = nil
             }
             if updated == nil { portableIdentities[recordID(row.id)] = nil }
@@ -161,7 +198,8 @@ struct BudgetLink: Codable, Sendable {
                 append(.createCategory(row))
             }
         }
-        for row in edited.transactions where records[row.id] != row {
+        let currencyChanged = original.preferences.mainCurrency != edited.preferences.mainCurrency
+        for row in edited.transactions where records[row.id] != row && !currencyChanged {
             append(.writeRecord(row, previous: records[row.id], target: edited.preferences.mainCurrency))
         }
         for row in original.transactions where !newRecords.contains(row.id) && !removedCategories.contains(row.categoryID) {
@@ -174,7 +212,9 @@ struct BudgetLink: Codable, Sendable {
         }
         let from = original.preferences
         let to = edited.preferences
-        if from.language != to.language || from.dateFormat != to.dateFormat || from.theme != to.theme {
+        var before = from
+        before.mainCurrency = to.mainCurrency
+        if before != to {
             append(.preferences(from: from, to: to))
         }
         if from.mainCurrency != to.mainCurrency {
@@ -189,21 +229,29 @@ struct BudgetLink: Codable, Sendable {
         }
     }
 
-    private mutating func append(_ change: BudgetEdit) {
+    mutating func append(_ change: BudgetEdit) {
         let references = change.references
         let dependencies = Set(pending.filter { prior in
-            change.isCurrency || prior.change.isCurrency || !prior.change.affected.isDisjoint(with: references)
+            change.isCurrency || prior.change.isCurrency || !prior.change.affected.isDisjoint(with: references) ||
+                change.isCategoryMove && prior.change.changesCategoryOrder ||
+                change.isRecordMove && prior.change.changesRecordOrder
         }.map(\.id))
         let version = pending.last { $0.change.affected.contains(change.primary) }
-        let order = change.isCategoryMove ? anticipatedCategoryOrder : nil
+        let order = change.isCategoryMove ? anticipatedCategoryOrder : change.isRecordMove ? anticipatedRecordOrder : nil
         pending.append(BudgetPendingEdit(change: change, dependencies: dependencies,
                                          etag: version == nil ? etag(for: change.primary) : nil,
                                          versionDependency: version?.id, orderRevision: order))
     }
 
     private var anticipatedCategoryOrder: String {
-        let base = snapshot.categoryOrderRevision
-        let delta = pending.filter { $0.change.changesCategoryOrder }.count
+        Self.advance(snapshot.categoryOrderRevision, by: pending.filter { $0.change.changesCategoryOrder }.count)
+    }
+
+    private var anticipatedRecordOrder: String {
+        Self.advance(snapshot.recordOrderRevision, by: pending.filter { $0.change.changesRecordOrder }.count)
+    }
+
+    private static func advance(_ base: String, by delta: Int = 1) -> String {
         guard delta > 0, let split = base.lastIndex(of: "-"), base.last == "\"",
               let current = Int64(base[base.index(after: split)..<base.index(before: base.endIndex)])
         else { return base }
@@ -264,17 +312,24 @@ struct BudgetLink: Codable, Sendable {
         var categories = snapshot.categories
         var records = snapshot.records
         var categoryOrder = snapshot.categoryOrderRevision
+        var recordOrder = snapshot.recordOrderRevision
         switch (entry.change, receipt) {
         case let (.createCategory(local), .category(remote)):
             categoryAliases[remote.id] = local.id
             categories[remote.id] = remote
-        case let (.renameCategory, .category(remote)), let (.moveCategory, .category(remote)):
+        case let (.renameCategory, .category(remote)):
             categories[remote.id] = remote
+        case let (.moveCategory, .categoryMove(remote, order)), let (.placeCategory, .categoryMove(remote, order)):
+            categories[remote.id] = remote
+            categoryOrder = order
+        case let (.moveRecord, .recordMove(remote, order)):
+            records[remote.id] = remote
+            recordOrder = order
         case let (.writeRecord(local, _, _), .record(remote)):
             recordAliases[remote.id] = local.id
             if let identity = local.portableIdentity { portableIdentities[local.id] = identity }
             if let prior = records[remote.id] {
-                if prior.currency != remote.currency || prior.occurredOn != remote.occurredOn {
+                if prior.currency != remote.currency {
                     rateHistory[local.id] = nil
                 } else if prior.conversion.targetCurrency != remote.conversion.targetCurrency {
                     rateHistory[local.id] = localRecord(prior)
@@ -298,12 +353,14 @@ struct BudgetLink: Codable, Sendable {
         }
         // Acknowledged writes change order exactly once for these actions. The feed
         // revalidates the true revision before any subsequent synchronize pass.
-        if entry.change.changesCategoryOrder, let end = categoryOrder.lastIndex(of: "-"), categoryOrder.last == "\"",
-           let number = Int64(categoryOrder[categoryOrder.index(after: end)..<categoryOrder.index(before: categoryOrder.endIndex)]) {
-            categoryOrder = categoryOrder[...end] + String(number + 1) + "\""
+        if entry.change.changesCategoryOrder && !entry.change.isCategoryMove {
+            categoryOrder = Self.advance(categoryOrder)
+        }
+        if entry.change.changesRecordOrder && !entry.change.isRecordMove {
+            recordOrder = Self.advance(recordOrder)
         }
         snapshot = BudgetServer.Snapshot(origin: snapshot.origin, account: account, categories: categories, records: records,
-                                         cursor: snapshot.cursor, recordOrderRevision: snapshot.recordOrderRevision,
+                                         cursor: snapshot.cursor, recordOrderRevision: recordOrder,
                                          categoryOrderRevision: categoryOrder)
         pending.removeAll { $0.id == entry.id }
         for index in pending.indices {
@@ -323,6 +380,11 @@ struct BudgetLink: Codable, Sendable {
             }
         }
     }
+}
+
+private func serverDate(_ value: String) -> Date? {
+    let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    return (try? format.parse(value)) ?? (try? Date.ISO8601FormatStyle().parse(value))
 }
 
 private func categoryDepth(_ row: BudgetCategory, in rows: [BudgetCategory]) -> Int {
@@ -354,7 +416,10 @@ extension BudgetServer.Kind {
 
 extension BudgetServer.Preferences {
     var local: BudgetPreferences {
-        BudgetPreferences(mainCurrency: mainCurrency, language: language, theme: theme, dateFormat: dateFormat)
+        BudgetPreferences(mainCurrency: mainCurrency, language: language, theme: theme, dateFormat: dateFormat,
+                          timezone: timezone, recordSort: BudgetSort(rawValue: recordSort),
+                          recordAscending: recordSortDirection == "asc", categorySort: BudgetSort(rawValue: categorySort),
+                          categoryAscending: categorySortDirection == "asc")
     }
 }
 
@@ -381,17 +446,19 @@ enum BudgetEdit: Codable, Sendable {
     case createCategory(BudgetCategory)
     case renameCategory(BudgetCategory)
     case moveCategory(BudgetCategory)
+    case placeCategory(BudgetCategory, BudgetPlacement)
     case deleteCategory(BudgetCategory, branch: Set<UUID>, records: Set<UUID>)
     case writeRecord(BudgetTransaction, previous: BudgetTransaction?, target: String)
+    case moveRecord(BudgetTransaction, BudgetPlacement)
     case deleteRecord(BudgetTransaction)
     case preferences(from: BudgetPreferences, to: BudgetPreferences)
     case currency(from: String, to: String, rows: [BudgetReviewRow])
 
     var primary: BudgetEditResource {
         switch self {
-        case let .createCategory(row), let .renameCategory(row), let .moveCategory(row),
+        case let .createCategory(row), let .renameCategory(row), let .moveCategory(row), let .placeCategory(row, _),
              let .deleteCategory(row, _, _): .category(row.id)
-        case let .writeRecord(row, _, _), let .deleteRecord(row): .record(row.id)
+        case let .writeRecord(row, _, _), let .deleteRecord(row), let .moveRecord(row, _): .record(row.id)
         case .preferences, .currency: .account
         }
     }
@@ -408,6 +475,12 @@ enum BudgetEdit: Codable, Sendable {
         switch self {
         case let .createCategory(row), let .moveCategory(row):
             if let parent = row.parentID { result.insert(.category(parent)) }
+        case let .placeCategory(row, placement):
+            if let parent = row.parentID { result.insert(.category(parent)) }
+            if let anchor = placement.anchor { result.insert(.category(anchor)) }
+        case let .moveRecord(row, placement):
+            result.insert(.category(row.categoryID))
+            if let anchor = placement.anchor { result.insert(.record(anchor)) }
         case let .writeRecord(row, _, _), let .deleteRecord(row):
             result.insert(.category(row.categoryID))
         default: break
@@ -416,20 +489,35 @@ enum BudgetEdit: Codable, Sendable {
     }
 
     var isCurrency: Bool { if case .currency = self { true } else { false } }
-    var isCategoryMove: Bool { if case .moveCategory = self { true } else { false } }
+    var isCategoryMove: Bool {
+        switch self {
+        case .moveCategory, .placeCategory: true
+        default: false
+        }
+    }
+    var isRecordMove: Bool { if case .moveRecord = self { true } else { false } }
 
     var changesCategoryOrder: Bool {
         switch self {
-        case .createCategory, .moveCategory, .deleteCategory: true
+        case .createCategory, .moveCategory, .placeCategory, .deleteCategory: true
+        default: false
+        }
+    }
+
+    var changesRecordOrder: Bool {
+        switch self {
+        case let .writeRecord(row, prior, _): row.date != prior?.date
+        case let .deleteCategory(_, _, records): !records.isEmpty
+        case .moveRecord, .deleteRecord: true
         default: false
         }
     }
 
     var description: String {
         switch self {
-        case let .createCategory(row), let .renameCategory(row), let .moveCategory(row),
+        case let .createCategory(row), let .renameCategory(row), let .moveCategory(row), let .placeCategory(row, _),
              let .deleteCategory(row, _, _): row.name
-        case let .writeRecord(row, _, _), let .deleteRecord(row):
+        case let .writeRecord(row, _, _), let .deleteRecord(row), let .moveRecord(row, _):
             row.note.isEmpty ? "\(row.amount) \(row.currency)" : row.note
         case .preferences: "Preferences"
         case let .currency(from, to, _): "\(from) → \(to)"
@@ -445,7 +533,7 @@ enum BudgetEdit: Codable, Sendable {
 
     var localSummary: String {
         switch self {
-        case let .writeRecord(row, _, _), let .deleteRecord(row): BudgetLink.summarize(row)
+        case let .writeRecord(row, _, _), let .deleteRecord(row), let .moveRecord(row, _): BudgetLink.summarize(row)
         case let .preferences(_, to): BudgetLink.summarize(to)
         default: description
         }

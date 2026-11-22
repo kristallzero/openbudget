@@ -1,10 +1,11 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { buildVersion } from "./buildVersion";
+import { version } from "./package.json";
 
 export default defineConfig(({ mode }) => ({
   base: mode === "desktop" ? "./" : "/",
-  plugins: [react(), buildVersion("0.1.0-dev")],
+  plugins: [react(), buildVersion(version)],
   build: {
     outDir: mode === "desktop" ? "dist-desktop" : "dist",
     rollupOptions: {

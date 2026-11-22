@@ -270,6 +270,28 @@ test("offline date changes append the transaction to the destination day's manua
   assert.deepEqual(journal.items.map(({ id }) => id), [2, 1]);
 });
 
+test("a foreign date edit retains the applied snapshot and never requests a new rate on replay", async () => {
+  const app = harness();
+  const sync = app.make();
+  const fixedRate = {
+    ...record().conversion, source_currency: "EUR", rate: "1.25",
+    requested_date: "2026-11-18", effective_date: "2026-11-17",
+    source: "frankfurter", converted_amount: "12.81",
+  };
+  app.records.set(1, record({ currency: "EUR", conversion: fixedRate }));
+  await login(sync);
+  app.setTransport("down");
+  await sync.sync();
+  const response = await request(sync, "PATCH", "/records/1", { occurred_on: "2026-11-20" }, "retain-rate", '"record-1-v1"');
+  assert.equal(response.status, 200);
+  assert.deepEqual(read(response).conversion, fixedRate);
+  app.setTransport("online");
+  await sync.sync();
+  const replay = app.transmitted.find((entry) => entry.requestKey === "retain-rate");
+  assert.deepEqual(JSON.parse(replay.fingerprint[3]), { occurred_on: "2026-11-20" });
+  assert.equal(sync.status().pending, 0);
+});
+
 test("different authenticated accounts cannot see or replay another account's offline queue", async () => {
   const app = harness();
   let sync = app.make();

@@ -105,8 +105,9 @@ function resolveConversion({ current, amount, currency, date, main, manualRate, 
     return make(rate, date, "manual");
   }
   const prior = current?.conversion;
-  if (current?.occurred_on === date && current.currency === currency && prior?.target_currency === main && prior.rate && prior.status !== "missing") {
-    return { ...prior, ...source, converted_amount: convert(sourceUnits, sourcePrecision, targetPrecision, prior.rate) };
+  if (current?.currency === currency && prior?.target_currency === main) {
+    return { ...prior, ...source, converted_amount: prior.rate
+      ? convert(sourceUnits, sourcePrecision, targetPrecision, prior.rate) : money(0n, targetPrecision) };
   }
   if (currency === main) return make("1", date, "identity");
   const observation = nearestObservation(observations, currency, main, date);

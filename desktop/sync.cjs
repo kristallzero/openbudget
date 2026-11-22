@@ -325,7 +325,7 @@ function guestWorkspace() {
 }
 function fxPayload(record, input, current) {
   if (record.currency === record.conversion.target_currency || input.manual_rate || input.quote_token
-      || current && current.currency === record.currency && current.occurred_on === record.occurred_on) return input;
+      || current?.currency === record.currency) return input;
   const { rate, effective_date } = record.conversion;
   return { ...input, deferred_conversion: rate && effective_date ? { rate, effective_date } : {} };
 }

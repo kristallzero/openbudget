@@ -1,12 +1,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { APIError, getAccount, saveAccountSettings } from "../../api/client";
 import type { Account } from "../../api/client";
-import { appVersion } from "../../components/UpdateNotice";
 import { currencyLabel } from "../budget/money";
 import { DraftGuard } from "../../components/DraftGuard";
 import { Button, Field, SelectField } from "../../components/ui";
@@ -21,11 +21,12 @@ const schema = z.object({
 type FormValues = z.infer<typeof schema>;
 function defaults(account: Account): FormValues { return { email: account.email, current_password: "", new_password: "", theme: account.preferences.theme, language: account.preferences.language, date_format: account.preferences.date_format, timezone: account.preferences.timezone }; }
 
-export function AccountSettings({ account, onAccountChange, onSignOut, isBusy }: {
+export function AccountSettings({ account, onAccountChange, onSignOut, isBusy, updateSettings }: {
   account: Account;
   onAccountChange: (account: Account) => void;
   onSignOut?: () => void;
   isBusy?: boolean;
+  updateSettings?: ReactNode;
 }) {
   const [draftBase, setDraftBase] = useState(account);
   const local = account.id < 0;
@@ -93,7 +94,7 @@ export function AccountSettings({ account, onAccountChange, onSignOut, isBusy }:
     </fieldset>
     <section className="ob-card ob-settings-card">
       <h2>{t("About", "О приложении")}</h2>
-      <p>OpenBudget · {appVersion}</p>
+      {updateSettings}
       {onSignOut && <Button onPress={onSignOut} isDisabled={isBusy}>{t("Sign out", "Выйти")}</Button>}
     </section>
   </form>;

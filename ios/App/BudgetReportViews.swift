@@ -333,7 +333,7 @@ private struct BudgetReportScreen<Content: View>: View {
     }
 }
 
-private extension BudgetCopy {
+extension BudgetCopy {
     func reportDates(_ dates: ClosedRange<String>, dateFormat: String) -> String {
         let first = day(dates.lowerBound, format: dateFormat)
         if dates.lowerBound == dates.upperBound { return first }

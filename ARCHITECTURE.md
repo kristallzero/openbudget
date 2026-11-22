@@ -2,17 +2,17 @@
 
 ## Overview
 
-OpenBudget is a monorepo with a Go API and a React web client. The public API is defined by `api/openapi.yaml`; application endpoints use the `/api/v1` prefix. During `0.1.0-dev` the contract can change incompatibly. Compatibility support starts with the completed `0.1.0` release.
+OpenBudget is a monorepo with a Go API, a React web app, an Electron desktop app, a Kotlin/Compose Android app, and a SwiftUI iOS app. The public API is defined by `api/openapi.yaml`. Product endpoints use the `/api/v1` prefix. Compatibility support starts with `0.1.0`.
 
 ```
-Web (React) -> HTTP API (Gin) -> services -> repositories -> PostgreSQL
+Web (React), Electron, Android, iOS -> HTTP API (Gin) -> services -> repositories -> PostgreSQL
 ```
 
 Operational endpoints are unversioned (`GET /health/live` and `GET /health/ready`); the product API is implemented under `/api/v1`.
 
 ## Backend
 
-The backend targets Go 1.27.1, Gin, and native `pgx/v5` with `pgxpool`. It is layer-oriented:
+The backend targets Go 1.27.4, Gin, and native `pgx/v5` with `pgxpool`. It is layer-oriented:
 
 - `internal/handlers` owns HTTP concerns.
 - `internal/services` owns use cases, password/token handling, and business rules.
@@ -39,6 +39,18 @@ Native HTTP clients can use the same authentication endpoints over HTTPS with a 
 
 The web app uses Vite, React, TypeScript, React Router, TanStack Query, React Hook Form, and Zod. Its presentation uses React Aria Components and an OpenBudget-owned Material 3 Expressive UI kit. Navigation is Overview, Transactions and Settings, with category management nested in Transactions. The first-launch theme is System, with Light/Dark overrides; English is the source/fallback language and Russian is fully localized. `openapi-typescript` generates the checked-in API types from the contract, while a typed `openapi-fetch` wrapper owns access-token attachment, refresh rotation, and one-time retry after an expired access token.
 
+## Local workspaces and distribution
+
+Desktop, Android, and iOS keep guest and account workspaces encrypted on the
+device. The first account link downloads a snapshot. Reconnection submits
+durable queued edits with their original retry keys and revision preconditions,
+then pulls complete change-feed batches by cursor. A stale edit remains
+available for explicit conflict review.
+
+The web application checks its own installed-build manifest. Electron and
+Android check a public GitHub Releases manifest independently of the budget's
+server. Opening the release page is an explicit user action. See
+[release preparation](docs/releasing.md).
 
 ## Accepted data evolution
 
@@ -52,7 +64,7 @@ commit. Reliable source identities are account-scoped; possible duplicates need
 a user decision. Export traverses every matching page in the selected order and
 rejects concurrent changes rather than returning a partial file.
 
-Development data is disposable for this initial release. Initial migrations
-can be rewritten and verified against fresh isolated PostgreSQL databases; no
-legacy-data upgrade flow is required. This does not remove the product workflow
-for reviewing and applying whole-history main-currency changes.
+Apply committed database migrations in order. Add a numbered migration for
+schema changes and test both fresh installation and upgrade against
+isolated data. Whole-history main-currency changes run through the product
+workflow and retain the original transaction amounts.

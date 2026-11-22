@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, net, powerMonitor, protocol, safeStorage, session } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, net, powerMonitor, protocol, safeStorage, session, shell } = require("electron");
 const { mkdirSync, readFileSync } = require("node:fs");
 const { readFile } = require("node:fs/promises");
 const { extname, join, resolve } = require("node:path");
@@ -6,6 +6,7 @@ const { apiPartition, apiRequest, appOrigin, assetPath, defaultServer, isAppPage
 const { openSecureStore } = require("./secure-store.cjs");
 const { createSync } = require("./sync.cjs");
 const { fetchObservation } = require("./local-budget.cjs");
+const { createReleaseChecker } = require("./updates.cjs");
 
 const applicationID = "io.github.kristallzero.openbudget";
 const rendererRoot = app.isPackaged ? join(process.resourcesPath, "renderer") : join(__dirname, "../web/dist-desktop");
@@ -103,6 +104,15 @@ async function start() {
   });
   handle("status", () => engine.status());
   handle("sync", () => engine.sync());
+  const releases = createReleaseChecker({
+    fetch: net.fetch,
+    installed: app.getVersion(),
+    platform: process.platform,
+    arch: process.arch,
+    openExternal: shell.openExternal,
+  });
+  handle("check-update", (manual) => releases.check(manual === true));
+  handle("open-release", (version) => releases.open(version));
   handle("merge-preview", () => engine.mergePreview());
   handle("merge", (choice) => {
     if (!choice || !["merge", "separate"].includes(choice.mode) || !/^[a-f0-9]{64}$/.test(choice.token) ||

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenBudget API",
-    "version": "0.1.0-dev",
+    "version": "0.1.0",
     "description": "Authoritative OpenBudget API contract. Health endpoints are implemented; versioned product endpoints describe implemented 0.1.0 behaviour. Reverse proxies may reject excessive API requests with HTTP 429 and a Retry-After header.",
     "license": {
       "name": "AGPL-3.0-or-later",

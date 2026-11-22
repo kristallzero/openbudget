@@ -177,7 +177,7 @@ internal fun FullOutline(label: String, tag: String, onClick: () -> Unit) {
     ) { Text(label) }
 }
 
-internal enum class BudgetIconKind { OVERVIEW, JOURNAL, SETTINGS, BACK, NEXT, CATEGORY, MORE }
+internal enum class BudgetIconKind { OVERVIEW, JOURNAL, SETTINGS, BACK, NEXT, CATEGORY, MORE, DRAG }
 
 @Composable
 internal fun BudgetIcon(kind: BudgetIconKind, color: Color = MaterialTheme.colorScheme.onSurface) {
@@ -224,6 +224,9 @@ internal fun BudgetIcon(kind: BudgetIconKind, color: Color = MaterialTheme.color
                     lineTo(21f * unit, 8f * unit); lineTo(21f * unit, 19f * unit); close()
                 }
                 drawPath(path, color, style = Stroke(1.8f * unit))
+            }
+            BudgetIconKind.DRAG -> for (x in listOf(9f, 15f)) for (y in listOf(6f, 12f, 18f)) {
+                drawCircle(color, 1.5f * unit, Offset(x * unit, y * unit))
             }
             BudgetIconKind.MORE -> for (x in listOf(5f, 12f, 19f)) {
                 drawCircle(color, 1.75f * unit, Offset(x * unit, 12f * unit))

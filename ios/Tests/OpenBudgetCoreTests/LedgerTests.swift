@@ -38,7 +38,7 @@ struct LedgerTests {
         #expect(refreshed.report().originals["EUR"]?.expense == Decimal(25))
     }
 
-    @Test func testRatesUseBankersRoundingAndPreserveAnUnchangedDay() throws {
+    @Test func manualRateSurvivesAmountAndDateEdits() throws {
         var ledger = BudgetLedger()
         let category = BudgetCategory(name: "Food", kind: .expense)
         try ledger.saveCategory(category)
@@ -58,18 +58,37 @@ struct LedgerTests {
         row.date = "2026-11-23"
         try ledger.saveTransaction(row)
         let report = ledger.report(from: "2026-11-23", through: "2026-11-23")
-        #expect(ledger.transactions.single?.rateDate == "2026-11-22")
-        #expect(report.provisionalCount == 1)
-        #expect(report.expense == Decimal(string: "20.10"))
+        #expect(ledger.transactions.single?.rateDate == "2026-11-21")
+        #expect(report.provisionalCount == 0)
+        #expect(report.expense == Decimal(string: "15.08"))
         #expect(report.originals["EUR"]?.expense == Decimal(string: "10.05"))
         #expect(report.dailyTotals["2026-11-23"]?.expense == report.expense)
         #expect(report.categoryTotals[category.id]?.expense == report.expense)
         #expect(ledger.report(through: "2026-11-22").expense == .zero)
 
         try ledger.cacheRate(BudgetRateObservation(source: "EUR", target: "USD", date: row.date, rate: "4"))
-        #expect(ledger.transactions.single?.rateDate == row.date)
-        #expect(ledger.report().expense == Decimal(string: "40.20"))
+        #expect(ledger.transactions.single?.rateDate == "2026-11-21")
+        #expect(ledger.report().expense == Decimal(string: "15.08"))
         #expect(ledger.report().provisionalCount == 0)
+    }
+
+    @Test func provisionalRatesResolveToAConfirmedPreviousPublicationAndStayWithTheRecord() throws {
+        var ledger = BudgetLedger()
+        let category = BudgetCategory(name: "Food", kind: .expense)
+        try ledger.saveCategory(category)
+        let row = BudgetTransaction(categoryID: category.id, kind: .expense, amount: "10", currency: "EUR", date: "2026-11-22")
+        try ledger.cacheRate(BudgetRateObservation(source: "EUR", target: "USD", date: "2026-11-20", rate: "1"))
+        try ledger.saveTransaction(row)
+        #expect(ledger.report().provisionalCount == 1)
+        try ledger.cacheRate(BudgetRateObservation(source: "EUR", target: "USD", date: "2026-11-21", rate: "2",
+                                                  requestedDate: "2026-11-22"))
+        #expect(ledger.transactions.single?.rateDate == "2026-11-21")
+        #expect(ledger.transactions.single?.conversionSource(to: "USD") == "frankfurter")
+        #expect(ledger.report().provisionalCount == 0)
+        try ledger.moveTransaction(id: row.id, to: "2026-11-24", placement: .end)
+        try ledger.cacheRate(BudgetRateObservation(source: "EUR", target: "USD", date: "2026-11-24", rate: "3"))
+        #expect(ledger.report().expense == Decimal(20))
+        #expect(ledger.report(from: "2026-11-24", through: "2026-11-24").expense == Decimal(20))
     }
 
     @Test func testOriginalCurrenciesAndPrecisionValidation() throws {
@@ -119,8 +138,8 @@ struct LedgerTests {
         row.date = "2026-11-22"
         row.rate = nil
         try ledger.saveTransaction(row)
-        #expect(ledger.transactions.single?.savedRate(to: "USD") == nil)
-        #expect(ledger.transactions.single?.savedRate(to: "JPY") == nil)
+        #expect(ledger.transactions.single?.savedRate(to: "USD")?.date == "2026-11-21")
+        #expect(ledger.transactions.single?.savedRate(to: "JPY")?.date == "2026-11-21")
     }
 
     @Test func testBranchMoveRejectsCyclesAndDepthThenDeletesRecordsInBranch() throws {
@@ -144,8 +163,61 @@ struct LedgerTests {
         try ledger.saveTransaction(BudgetTransaction(categoryID: parent.id, kind: .expense, amount: "1", currency: "USD", date: "2026-11-21"))
         #expect(ledger.categoryBranch(id: root.id).count == 5)
         ledger.deleteCategory(id: root.id)
-        #expect(ledger.categories == [stillPresent])
+        #expect(ledger.categories.map(\.id) == [stillPresent.id])
         #expect(ledger.transactions.isEmpty)
+    }
+
+    @Test func manualPlacementSurvivesRoundTripAndRejectsWrongAnchors() throws {
+        var ledger = BudgetLedger()
+        let parent = BudgetCategory(name: "Home", kind: .expense)
+        let first = BudgetCategory(name: "Transport", kind: .expense)
+        let second = BudgetCategory(name: "Food", kind: .expense)
+        for row in [parent, first, second] { try ledger.saveCategory(row) }
+        let a = BudgetTransaction(categoryID: first.id, kind: .expense, amount: "10", currency: "USD", date: "2026-11-22",
+                                  createdAt: Date(timeIntervalSince1970: 2))
+        let b = BudgetTransaction(categoryID: first.id, kind: .expense, amount: "15", currency: "USD", date: "2026-11-22",
+                                  createdAt: Date(timeIntervalSince1970: 1))
+        let c = BudgetTransaction(categoryID: second.id, kind: .expense, amount: "5", currency: "USD", date: "2026-11-21")
+        for row in [a, b, c] { try ledger.saveTransaction(row) }
+        #expect(throws: BudgetLedgerError.placement) { try ledger.moveTransaction(id: a.id, to: a.date, placement: .before(c.id)) }
+        let before = ledger.transactions.first { $0.id == a.id }?.updatedAt
+        try ledger.moveTransaction(id: a.id, to: a.date, placement: .after(b.id))
+        #expect(ledger.transactions.first { $0.id == a.id }?.updatedAt == before)
+        try ledger.moveCategory(id: second.id, under: parent.id, placement: .end)
+        #expect(throws: BudgetLedgerError.placement) { try ledger.moveCategory(id: first.id, under: nil, placement: .before(second.id)) }
+        try ledger.moveCategory(id: first.id, under: parent.id, placement: .before(second.id))
+        ledger = try JSONDecoder().decode(BudgetLedger.self, from: JSONEncoder().encode(ledger))
+        #expect(ledger.orderedTransactions().map(\.id) == [b.id, a.id, c.id])
+        #expect(ledger.orderedCategories(kind: .expense, parentID: parent.id).map(\.id) == [first.id, second.id])
+        var preferences = ledger.preferences
+        preferences.recordSort = .created
+        preferences.recordAscending = true
+        try ledger.updatePreferences(preferences)
+        #expect(ledger.orderedTransactions([a, b]).map(\.id) == [b.id, a.id])
+    }
+
+    @Test func currencyReviewNeedsExplicitApprovalAndRejectsAChangedLedger() throws {
+        var ledger = BudgetLedger()
+        let category = BudgetCategory(name: "Food", kind: .expense)
+        try ledger.saveCategory(category)
+        let eur = BudgetTransaction(categoryID: category.id, kind: .expense, amount: "10", currency: "EUR",
+                                    date: "2026-11-22", rate: "1.4")
+        let cad = BudgetTransaction(categoryID: category.id, kind: .expense, amount: "10", currency: "CAD", date: "2026-11-22")
+        try ledger.saveTransaction(eur)
+        try ledger.saveTransaction(cad)
+        let review = try ledger.reviewMainCurrency("JPY", manualRates: [eur.id: "150"])
+        #expect(review.rows.first { $0.id == eur.id }?.requiresApproval == true)
+        #expect(review.missing == 1)
+        #expect(throws: BudgetLedgerError.currencyReview) { try ledger.applyMainCurrency(review, approved: [], allowMissing: true) }
+        #expect(throws: BudgetLedgerError.currencyReview) { try ledger.applyMainCurrency(review, approved: [eur.id], allowMissing: false) }
+        var changed = eur
+        changed.note = "Updated from another device"
+        var changedLedger = ledger
+        try changedLedger.saveTransaction(changed)
+        #expect(throws: BudgetLedgerError.staleReview) { try changedLedger.applyMainCurrency(review, approved: [eur.id], allowMissing: true) }
+        try ledger.applyMainCurrency(review, approved: [eur.id], allowMissing: true)
+        #expect(ledger.report().expense == Decimal(1500))
+        #expect(ledger.report().missingCount == 1)
     }
 }
 

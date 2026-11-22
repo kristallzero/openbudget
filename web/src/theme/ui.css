@@ -197,9 +197,21 @@ body { margin: 0; background: var(--ob-surface); }
 :root { --ob-income-text: #006c4c; --ob-on-income-text: #fff; --ob-expense-text: #ba1a1a; --ob-on-expense-text: #fff; --ob-income-container: #83deb3; --ob-on-income-container: #003a24; --ob-expense-container: #ffb4ab; --ob-on-expense-container: #690005; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ob-income-text: #83deb3; --ob-on-income-text: #003a24; --ob-expense-text: #ffb4ab; --ob-on-expense-text: #690005; --ob-income-container: #005236; --ob-on-income-container: #a0f5c8; --ob-expense-container: #93000a; --ob-on-expense-container: #ffdad6; } }
 :root[data-theme="dark"] { --ob-income-text: #83deb3; --ob-on-income-text: #003a24; --ob-expense-text: #ffb4ab; --ob-on-expense-text: #690005; --ob-income-container: #005236; --ob-on-income-container: #a0f5c8; --ob-expense-container: #93000a; --ob-on-expense-container: #ffdad6; }
-.ob-update-notice { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 16px; padding: 8px 24px; }
+.ob-update-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; padding: 16px; border-radius: 16px; background: var(--ob-primary-container); color: var(--ob-on-primary-container); }
+.ob-update-notice p { margin: 0; }
+.ob-update-notice p + p { margin-top: 4px; }
+.ob-update-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ob-update-actions .ob-button:not(.ob-button-filled) { color: inherit; }
 .ob-modal-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 55%); display: grid; place-items: center; padding: 16px; z-index: 100; }
 .ob-modal-overlay .ob-modal { background: var(--ob-container); color: var(--ob-on-surface); border-radius: 28px; padding: 24px; }
+.ob-modal-overlay .ob-update-dialog { width: min(100%, 560px); }
+.ob-update-dialog [role="dialog"] { display: grid; gap: 16px; }
+.ob-update-dialog h2, .ob-update-detail p { margin: 0; }
+.ob-update-detail { display: grid; gap: 8px; padding: 16px; border-radius: 16px; background: var(--ob-primary-container); color: var(--ob-on-primary-container); }
+.ob-update-dialog .ob-dialog-actions { justify-content: flex-end; }
+@media (max-width: 540px) {
+  .ob-update-dialog .ob-dialog-actions { align-items: flex-start; flex-direction: column; }
+}
 .ob-dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .ob-import-flow { display: grid; gap: 24px; min-width: 0; }
 .ob-import { min-width: 0; color: var(--ob-on-surface); }

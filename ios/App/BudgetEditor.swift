@@ -5,6 +5,7 @@ struct TransactionEditor: View {
     let budget: BudgetModel
     let copy: BudgetCopy
     let record: BudgetTransaction?
+    let defaultDay: String
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @State private var kind: TransactionKind
@@ -24,11 +25,13 @@ struct TransactionEditor: View {
         self.budget = budget
         self.copy = copy
         self.record = record
+        let defaultDay = BudgetReportPeriod.current(timezone: budget.ledger?.preferences.timezone).through
+        self.defaultDay = defaultDay
         _kind = State(initialValue: record?.kind ?? .expense)
         _amount = State(initialValue: record?.amount ?? "")
         _currency = State(initialValue: record?.currency ?? budget.ledger?.preferences.mainCurrency ?? "USD")
         _categoryID = State(initialValue: record?.categoryID)
-        _date = State(initialValue: record.flatMap { ISODate.day($0.date) } ?? .now)
+        _date = State(initialValue: ISODate.day(record?.date ?? defaultDay) ?? .now)
         _note = State(initialValue: record?.note ?? "")
     }
 
@@ -37,7 +40,7 @@ struct TransactionEditor: View {
     private var changed: Bool {
         amount != (record?.amount ?? "") || note != (record?.note ?? "") || !rate.isEmpty ||
         currency != (record?.currency ?? mainCurrency) || categoryID != record?.categoryID ||
-        kind != (record?.kind ?? .expense) || ISODate.string(date) != (record?.date ?? ISODate.string(.now))
+        kind != (record?.kind ?? .expense) || ISODate.string(date) != (record?.date ?? defaultDay)
     }
 
     var body: some View {

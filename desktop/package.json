@@ -1,6 +1,6 @@
 {
   "name": "@openbudget/desktop",
-  "version": "0.1.0-dev",
+  "version": "0.1.0",
   "description": "OpenBudget desktop client",
   "desktopName": "io.github.kristallzero.openbudget.desktop",
   "author": "OpenBudget contributors",

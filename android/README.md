@@ -31,4 +31,16 @@ Android Debug Bridge reverse port. For example, point the app at
 Release builds require HTTPS. The server needs the current database
 migrations for the change feed and reporting-currency synchronization.
 
+Build the release APK with `./android/gradlew -p android :app:assembleRelease`.
+Gradle writes an unsigned APK under `android/app/build/outputs/apk/release/`.
+Sign it with the existing release key using Android SDK `apksigner`, and
+verify the result with `apksigner verify --verbose`. Keep that key outside
+the repository and use the same signing identity for subsequent versions.
+
+The Android update check reads `openbudget-update.json` from the latest
+stable OpenBudget GitHub release. Add `android` to its platform list when
+the release contains a compatible signed APK. The update notice opens
+the release in the browser, and the user chooses how to download or install
+it. The current version and manual check are in **Settings → About**.
+
 See the [implementation and acceptance plan](../docs/android-plan.md).

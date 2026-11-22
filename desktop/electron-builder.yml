@@ -9,6 +9,7 @@ files:
   - boundary.cjs
   - secure-store.cjs
   - sync.cjs
+  - updates.cjs
   - local-budget.cjs
   - local-files.cjs
   - local-file-jobs.cjs

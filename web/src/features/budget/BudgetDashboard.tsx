@@ -5,6 +5,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import { Button, PageHeading } from "../../components/ui";
 import { DiscardDialog } from "../../components/DraftGuard";
 import { DesktopSyncStatus, useDesktopStatus } from "../../components/DesktopSync";
+import { UpdateConfirmation, UpdateNotice, UpdateSettings, useApplicationUpdate } from "../../components/UpdateNotice";
 import { getAccount, listCategories, logout } from "../../api/client";
 import type { Account, RecordType } from "../../api/client";
 import { getDesktopBridge } from "../../api/desktop";
@@ -26,6 +27,8 @@ export function BudgetDashboard({ account, onAccountChange, onSignedOut, onSignI
   useEffect(() => { const changed = (event: Event) => { const detail = (event as CustomEvent<{ dirty: boolean; allowTypeSwitch?: boolean }>).detail; setDirty(Boolean(detail.dirty)); setAllowTypeSwitch(Boolean(detail.allowTypeSwitch)); }; window.addEventListener("openbudget:draft", changed); return () => window.removeEventListener("openbudget:draft", changed); }, []);
   const [recordType, setRecordType] = useState<RecordType>("expense"); const queryClient = useQueryClient();
   const desktop = getDesktopBridge();
+  const update = useApplicationUpdate();
+  const updateProps = { update, language: account.preferences.language, isBusy: busy };
   const guest = Boolean(desktop && account.id < 0);
   const desktopStatus = useDesktopStatus();
   const previousStatus = useRef<DesktopStatus>(undefined);
@@ -79,12 +82,15 @@ export function BudgetDashboard({ account, onAccountChange, onSignedOut, onSignI
     </div>
   </nav><main className="ob-main">
     {signOut.error && <p role="alert">{signOut.error.message}</p>}
-    {section === "records" && <RecordManager categories={categories.data ?? []} recordType={recordType} account={account} onAccountChange={onAccountChange} onRecordTypeChange={setRecordType} desktopRevision={desktopStatus?.revision} />}
+    {!desktop && dirty && section !== "dashboard" && section !== "settings" && <UpdateNotice {...updateProps} />}
+    <UpdateConfirmation {...updateProps} />
+    {section === "records" && <RecordManager categories={categories.data ?? []} recordType={recordType} account={account} onAccountChange={onAccountChange} onRecordTypeChange={setRecordType} />}
     {section === "categories" && <CategoryManager categories={[]} recordType={recordType} account={account} onAccountChange={onAccountChange} typeControls={categoryTypeControls} />}
-    {section === "dashboard" && <Overview account={account} />}
+    {section === "dashboard" && <Overview account={account} notice={<UpdateNotice {...updateProps} />} />}
     {section === "settings" && (currencyChange ? <CurrencySettings account={account} onAccountChange={onAccountChange} /> : <>
       <PageHeading title={t("Settings", "Настройки")} language={account.preferences.language} />
-      <AccountSettings account={account} onAccountChange={onAccountChange} onSignOut={guest ? undefined : requestLogout} isBusy={busy} />
+      <AccountSettings account={account} onAccountChange={onAccountChange} onSignOut={guest ? undefined : requestLogout} isBusy={busy}
+        updateSettings={<UpdateSettings {...updateProps} />} />
     </>)}
   </main></div>;
 }

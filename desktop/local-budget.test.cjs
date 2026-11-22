@@ -33,10 +33,21 @@ test("changing a foreign amount retains the original rate and rounds exact ties 
   assert.equal(large.converted_amount, "123456789012345678901234567890");
 });
 
-test("changing the date prefers a matching cache entry, then the nearest observation with earlier ties", () => {
+test("changing dates preserves a stored manual rate despite available cached rates", () => {
   const current = localRecord({ currency: "EUR", manualRate: "0.75" });
+  const result = resolveConversion({
+    current, amount: "10.00", currency: "EUR", date: "2024-03-02", main: "USD",
+    observations: [observation("2024-03-02", "1.20")],
+  });
+  assert.equal(result.effective_date, "2024-02-29");
+  assert.equal(result.requested_date, "2024-02-29");
+  assert.equal(result.source, "manual");
+  assert.equal(result.converted_amount, "7.50");
+});
+
+test("new transactions prefer a matching cache entry, then the nearest observation with earlier ties", () => {
   const observations = [observation("2024-03-03", "1.20"), observation("2024-03-01", "1.10")];
-  const input = { current, amount: "10.00", currency: "EUR", date: "2024-03-02", main: "USD", observations };
+  const input = { amount: "10.00", currency: "EUR", date: "2024-03-02", main: "USD", observations };
   const provisional = resolveConversion(input);
   assert.equal(provisional.requested_date, "2024-03-02");
   assert.equal(provisional.effective_date, "2024-03-01");

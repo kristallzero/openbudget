@@ -99,6 +99,10 @@ class BudgetRepository(private val store: BudgetStorage, private val http: Budge
         edit { working -> stageTransaction(working, draft, id) }
     }
 
+    internal suspend fun saveReportPeriod(period: BudgetReportSelection) = serial {
+        edit { it.put("report_period", period.toJson()) }
+    }
+
     suspend fun deleteTransaction(id: Long) = serial {
         edit { working ->
             val record = working.projectLedger().records.item(id) ?: throw IllegalArgumentException("Transaction was removed.")
@@ -488,8 +492,11 @@ class BudgetRepository(private val store: BudgetStorage, private val http: Budge
         val note = draft.note.trim().takeIf(String::isNotEmpty)
         require((note?.codePointCount(0, note.length) ?: 0) <= 128) { "Description is too long." }
         val manual = draft.manualRate?.trim()?.takeIf(String::isNotEmpty)
+        if (old != null && manual == null && imported == null && old.recordCategory() == draft.categoryId &&
+            old.getString("occurred_on") == date && old.getString("amount") == amount && old.getString("currency") == currency &&
+            old.textOrNull("description") == note) return old.getLong("id")
         val main = local.account.getJSONObject("preferences").getString("main_currency")
-        val previous = old?.optJSONObject("conversion")?.takeIf { old.getString("occurred_on") == date }
+        val previous = old?.optJSONObject("conversion")
         val conversion = if (manual == null && currency != main && imported?.target == main &&
             !imported.rate.isNullOrBlank() && !imported.rateDate.isNullOrBlank()) {
             conversionFor(amount, currency, main, date, JSONObject(), imported.rate)
@@ -1018,7 +1025,9 @@ class BudgetRepository(private val store: BudgetStorage, private val http: Budge
             syncStatus = status, pending = working.getJSONArray("queue").length(),
             lastSync = working.textOrNull("last_sync"), conflicts = conflicts,
             mergeReview = mergeReview(working), ready = working.optBoolean("ready"),
-            installationId = workspaces().getJSONObject(GUEST).getString("installation"))
+            installationId = workspaces().getJSONObject(GUEST).getString("installation"),
+            reportPeriod = working.optJSONObject("report_period")?.toReportPeriod(),
+            reportWorkspace = scope())
     }
 
     private fun summarize(row: JSONObject): String {

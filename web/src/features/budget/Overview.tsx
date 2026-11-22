@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { getCategoryTree, getOverview, getServerAddress, listRecords } from "../../api/client";
 import type { Account, OverviewQuery, OverviewReport, RecordFilters } from "../../api/client";
@@ -292,7 +293,7 @@ function RecentTransactions({ account }: { account: Account }) {
   </section>;
 }
 
-export function Overview({ account }: { account: Account }) {
+export function Overview({ account, notice }: { account: Account; notice?: ReactNode }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { language, date_format, main_currency } = account.preferences;
@@ -390,6 +391,7 @@ export function Overview({ account }: { account: Account }) {
       <div><h1 ref={heading} tabIndex={-1}>{title}</h1><p>{t("Personal budget · everything that matters", "Личный бюджет · всё важное в одном месте")}</p></div>
       {!detail && !picker && <Button className="ob-button-filled ob-overview-desktop-add" onPress={addTransaction}>{t("Add transaction", "Добавить операцию")}</Button>}
     </header>
+    {!detail && !picker && notice}
     {periodPicker ? <PeriodPicker account={account} query={query} onApply={applyPeriod} onCancel={closePicker} />
       : intervalPicker ? <section className="ob-card ob-overview-card ob-overview-interval-card">
         <h2>{t("Chart interval", "Интервал графика")}</h2>
@@ -402,7 +404,9 @@ export function Overview({ account }: { account: Account }) {
       </section> : <>
         <div className="ob-overview-chip-row">
           <Button className="ob-overview-chip selected" onPress={() => updateParams({ picker: "period" })}>{t("Period", "Период")}: {caption} <span aria-hidden="true" className="ob-overview-caret">▾</span></Button>
-          <Link className="ob-button ob-overview-chip" to="/settings?currency=change">{t("Totals in", "Итоги в")} {currencySymbol(currency, language)}</Link>
+          <Link className="ob-button ob-overview-chip" to="/settings?currency=change" aria-label={`${t("Totals in", "Итоги в")} ${currencyLabel(currency, language)}`}>
+            {t("Totals in", "Итоги в")} {currencySymbol(currency, language)}
+          </Link>
         </div>
         {detail === "categories" && <>
           <div className="ob-overview-chip-row compact" role="group" aria-label={t("Type", "Тип")}>

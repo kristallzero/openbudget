@@ -1,7 +1,6 @@
 # Roadmap
 
-OpenBudget is developing its first stable `0.1.0` release. The current version
-remains `0.1.0-dev` until implementation and runtime acceptance are complete.
+OpenBudget is preparing its first stable `0.1.0` release.
 This roadmap describes delivery requirements, not proof of completed features.
 Completed checks and their limits are recorded in [verification](docs/verification.md).
 
@@ -32,8 +31,7 @@ The Go API, PostgreSQL schema, OpenAPI contract and generated web types evolve
 with these vertical slices. Existing API CRUD, filters, cursor pagination,
 server analytics and secure session mechanisms are reused where applicable.
 
-During `0.1.0-dev`, breaking changes may be made within `/api/v1`. API
-backward compatibility support begins with the completed `0.1.0` release.
+API backward compatibility support begins with the completed `0.1.0` release.
 Database schema changes use numbered migrations.
 
 ## Desktop delivery
@@ -50,12 +48,18 @@ Database schema changes use numbered migrations.
   exports and incremental account sync. See the [Android delivery and
   acceptance plan](docs/android-plan.md).
 
-## Later clients and capabilities
+## iOS delivery
 
-- iOS: SwiftUI and an owned UI kit using the shared design tokens.
+- SwiftUI with the OpenBudget UI kit, encrypted local budgeting, reports,
+  file portability and account synchronization.
+- The first release exposes the installed app version. iOS update checks have
+  their own distribution follow-up.
+
+## Later capabilities
+
 - Password recovery, account deletion, connected-device management and
   recurring transactions require separate implementation scope.
-- iOS offline editing and server-pushed updates remain deferred.
+- Server-pushed updates require separate implementation scope.
 
 CI/CD, deployment work and server-managed announcements require separate
 implementation scope.

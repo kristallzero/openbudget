@@ -259,17 +259,17 @@ internal fun conversionFor(
             source = "manual"
             status = ""
         }
-        original == target -> {
-            rate = "1"
-            effectiveDate = date
-            source = "identity"
-            status = ""
-        }
         prior != null -> {
             rate = prior.textOrNull("rate")?.takeIf(String::isNotBlank)
             effectiveDate = prior.textOrNull("effective_date")?.takeIf(String::isNotBlank)
             source = prior.optString("source", "cached")
             status = prior.optString("status")
+        }
+        original == target -> {
+            rate = "1"
+            effectiveDate = date
+            source = "identity"
+            status = ""
         }
         else -> {
             val cached = cachedRate(rates, original, target, date)
@@ -290,10 +290,12 @@ internal fun conversionFor(
     val converted = rate?.let { amount.toBigDecimal().multiply(it.toBigDecimal())
         .setScale(decimalPrecision(target), RoundingMode.HALF_EVEN) } ?: BigDecimal.ZERO.setScale(decimalPrecision(target))
     require(converted.unscaledValue().toString().length <= 38) { "Converted amount is out of range." }
-    val requested = if (manual == null && prior != null) prior.optString("requested_date", date) else date
+    if (manual == null && prior != null) return prior.copyObject()
+        .put("source_amount", amount)
+        .put("converted_amount", converted.toPlainString())
     return jsonObject("source_amount" to amount, "source_precision" to decimalPrecision(original),
         "source_currency" to original, "target_currency" to target, "rate" to rate.orEmpty(),
-        "requested_date" to requested, "effective_date" to effectiveDate.orEmpty(), "source" to source,
+        "requested_date" to date, "effective_date" to effectiveDate.orEmpty(), "source" to source,
         "converted_amount" to converted.toPlainString()).apply { if (status.isNotBlank()) put("status", status) }
 }
 
@@ -302,8 +304,7 @@ internal fun JSONObject.writeConversion(record: JSONObject, previous: JSONObject
     if (manual != null) {
         put("manual_rate", validRate(manual))
     } else if (record.getString("currency") != fx.getString("target_currency") &&
-        (previous == null || previous.optString("occurred_on") != record.getString("occurred_on") ||
-            previous.optString("currency") != record.getString("currency"))) {
+        (previous == null || previous.optString("currency") != record.getString("currency"))) {
         put("deferred_conversion", if (fx.optString("rate").isBlank()) JSONObject() else jsonObject(
             "rate" to fx.getString("rate"), "effective_date" to fx.getString("effective_date")))
     }

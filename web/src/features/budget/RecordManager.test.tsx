@@ -4,13 +4,13 @@ import { createMemoryRouter, Link, MemoryRouter, RouterProvider } from "react-ro
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Account, Category, RecordItem } from "../../api/client";
 import { RecordManager } from "./RecordManager";
-const api = vi.hoisted(() => ({ server: "https://server.example", APIError: class APIError extends Error { status = 412; }, exportRecords: vi.fn(), createCategory: vi.fn(), createRecord: vi.fn(), deleteRecord: vi.fn(), getExchangeQuote: vi.fn(), getRecord: vi.fn(), getServerAddress: () => api.server, getCategoryTree: vi.fn(), listRecords: vi.fn(), moveRecord: vi.fn(), updateAccount: vi.fn(), updateRecord: vi.fn() }));
+const api = vi.hoisted(() => ({ server: "https://server.example", APIError: class APIError extends Error { status = 412; code = ""; }, exportRecords: vi.fn(), createCategory: vi.fn(), createRecord: vi.fn(), deleteRecord: vi.fn(), getExchangeQuote: vi.fn(), getRecord: vi.fn(), getServerAddress: () => api.server, getCategoryTree: vi.fn(), listRecords: vi.fn(), moveRecord: vi.fn(), updateAccount: vi.fn(), updateRecord: vi.fn() }));
 vi.mock("../../api/client", () => api);
 const account: Account = { id: 1, email: "test@example.com", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", preferences: { theme: "system", language: "en", date_format: "DD.MM.YYYY", timezone: "UTC", main_currency: "USD", record_sort: "occurred_on", record_sort_direction: "desc", category_sort: "manual", category_sort_direction: "asc" } };
 const category: Category = { id: 1, name: "Food", parent_id: null, children: [], record_type: "expense", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", etag: '"v1"' };
 const record: RecordItem = { id: 5, category: { id: 1, name: "Food" }, record_type: "expense", occurred_on: "2026-11-14", amount: "10.00", currency: "EUR", description: "Lunch", conversion: { source_currency: "EUR", source_amount: "10.00", source_precision: 2, target_currency: "USD", rate: "1.25", requested_date: "2026-11-14", effective_date: "2026-11-13", source: "frankfurter", converted_amount: "12.50" }, created_at: "2026-11-14T10:00:00Z", updated_at: "2026-11-14T10:00:00Z", etag: '"v1"' };
 beforeEach(() => { api.server = "https://server.example"; api.getCategoryTree.mockImplementation(async (type) => ({ items: type === "expense" ? [category] : [], order_revision: "o1" })); api.listRecords.mockResolvedValue({ items: [], next_cursor: null, order_revision: "r1" }); });
-afterEach(() => { cleanup(); localStorage.clear(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); localStorage.clear(); sessionStorage.clear(); vi.resetAllMocks(); });
 function renderManager(compose = true) { return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><MemoryRouter initialEntries={[compose ? "/records?compose=new" : "/records"]}><RecordManager categories={[category]} recordType="expense" account={account} onAccountChange={vi.fn()} onRecordTypeChange={vi.fn()} /></MemoryRouter></QueryClientProvider>); }
 function chooseFood() {
   fireEvent.click(screen.getByRole("button", { name: /^Category:/ }));
@@ -28,6 +28,42 @@ function chooseDate(date: string) {
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 }
 describe("journal filter restoration", () => {
+  it("restores the active journal page after visiting categories", async () => {
+    api.listRecords.mockImplementation(async ({ cursor }) => cursor
+      ? { items: [record], next_cursor: null, order_revision: "r1" }
+      : { items: [], next_cursor: "page-2", order_revision: "r1" });
+    const router = createMemoryRouter([
+      { path: "/records", element: <RecordManager categories={[category]} recordType="expense" account={account} onAccountChange={vi.fn()} onRecordTypeChange={vi.fn()} /> },
+      { path: "/categories", element: <Link to="/records">Back to transactions</Link> },
+    ], { initialEntries: ["/records?currency=EUR"] });
+    render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("button", { name: /^Edit · Food/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Categories" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Back to transactions" }));
+    expect(await screen.findByRole("button", { name: /^Edit · Food/ })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Previous" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+  it("uses fresh cursors to locate a record after a saved edit invalidates the active page", async () => {
+    let changed = false;
+    api.listRecords.mockImplementation(async ({ cursor }) => {
+      if (cursor === "old" && changed) {
+        const error = new api.APIError("stale");
+        error.code = "VALIDATION_ERROR";
+        throw error;
+      }
+      return cursor ? { items: [record], next_cursor: null, order_revision: changed ? "r2" : "r1" }
+        : { items: [], next_cursor: changed ? "new" : "old", order_revision: changed ? "r2" : "r1" };
+    });
+    api.updateRecord.mockImplementation(async () => { changed = true; return record; });
+    renderManager(false);
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Edit · Food/ }));
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "11.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.listRecords).toHaveBeenCalledWith(expect.objectContaining({ cursor: "new", record_type: "all" }), expect.any(AbortSignal)));
+    expect(await screen.findByRole("button", { name: /^Edit · Food/ })).toBeTruthy();
+  });
   it("initializes the visible date and amount controls from restored URL filters", async () => {
     localStorage.setItem("openbudget.journal:https://server.example:1", "from=2026-11-01&min=7.00");
     renderManager(false);

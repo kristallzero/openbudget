@@ -11,13 +11,14 @@ import { Button, Field, PageHeading, SelectField } from "../../components/ui";
 import { DateCalendar, DateInput, displayDate, isoToLocalDateTime, localDateTimeToISO, parseDisplayedDate } from "../../components/DateInput";
 import { ImportWorkflow } from "./ImportWorkflow";
 import { flattenCategories, todayLocal } from "./helpers";
+import { findJournalPage, readJournalPosition, storeJournalPosition } from "./journalPosition";
 import { currencies, currencyLabel, currencySymbol, displayAmount, localizeDecimal, rateSourceLabel, normalizeAmount, normalizeAmountBound } from "./money";
 import "./records.css";
 
 type Draft = { category: string; amount: string; currency: string; date: string; description: string; manualRate: string; confirmCurrency: boolean };
-function initialDraft(account: Account, record?: RecordItem): Draft { return { category: record ? String(record.category.id) : "", amount: localizeDecimal(record?.amount ?? "", account.preferences.language), currency: record?.currency ?? account.preferences.main_currency, date: displayDate(record?.occurred_on ?? todayLocal(), account.preferences.date_format), description: record?.description ?? "", manualRate: "", confirmCurrency: false }; }
+function initialDraft(account: Account, record?: RecordItem): Draft { return { category: record ? String(record.category.id) : "", amount: localizeDecimal(record?.amount ?? "", account.preferences.language), currency: record?.currency ?? account.preferences.main_currency, date: displayDate(record?.occurred_on ?? todayLocal(account.preferences.timezone), account.preferences.date_format), description: record?.description ?? "", manualRate: "", confirmCurrency: false }; }
 function validManualRate(value: string) { return /^\d+(?:\.\d{1,18})?$/.test(value) && /[1-9]/.test(value); }
-type RecordManagerProps = { categories: Category[]; recordType: RecordType; account: Account; onAccountChange: (account: Account) => void; onRecordTypeChange: (type: RecordType) => void; desktopRevision?: number };
+type RecordManagerProps = { categories: Category[]; recordType: RecordType; account: Account; onAccountChange: (account: Account) => void; onRecordTypeChange: (type: RecordType) => void };
 type Preferences = Account["preferences"];
 type Translate = (en: string, ru: string) => string;
 type Sort = Pick<Preferences, "record_sort" | "record_sort_direction">;
@@ -37,7 +38,7 @@ export function RecordManager(props: RecordManagerProps) {
   }, [params, ready, storageKey]);
   return ready ? <RecordManagerContent {...props} /> : null;
 }
-function RecordManagerContent({ categories, recordType, account, onAccountChange, onRecordTypeChange, desktopRevision }: RecordManagerProps) {
+function RecordManagerContent({ categories, recordType, account, onAccountChange, onRecordTypeChange }: RecordManagerProps) {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -51,10 +52,32 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
   const [rateError, setRateError] = useState("");
   const [composing, setComposing] = useState(() => params.get("compose") === "new"); const [showFilters, setShowFilters] = useState(false); const [confirmDiscard, setConfirmDiscard] = useState(false); const [attempted, setAttempted] = useState(false);
   useEffect(() => { if (params.get("compose") === "new") setComposing(true); }, [params]);
-  const [cursor, setCursor] = useState<string>(); const [history, setHistory] = useState<(string | undefined)[]>([]);
   const compositionReturn = useRef("");
   useEffect(() => { if (!params.has("compose")) return; const previous = new URLSearchParams(params); previous.delete("compose"); compositionReturn.current = previous.toString() || localStorage.getItem(`openbudget.journal:${getServerAddress()}:${account.id}`) || ""; }, [params.has("compose"), account.id]);
   const p = account.preferences; const ru = p.language === "ru"; const t = (en: string, russian: string) => ru ? russian : en;
+  const scope = JSON.stringify([p.record_sort, p.record_sort_direction, ...journalFilterKeys.map((key) => params.get(key))]);
+  const positionKey = `openbudget.journal-position:${getServerAddress()}:${account.id}`;
+  const [saved, setPage] = useState(() => readJournalPosition(positionKey, scope));
+  const position = saved.scope === scope ? saved : readJournalPosition(positionKey, scope);
+  const { cursor, previous: history } = position;
+  const positionRef = useRef(position);
+  const restoreScroll = useRef(true);
+  const recovery = useRef<AbortController>(undefined);
+  const recoveryKey = useRef<string>(undefined);
+  const [recovering, setRecovering] = useState(false);
+  useEffect(() => {
+    positionRef.current = position;
+  }, [position]);
+  useEffect(() => {
+    recoveryKey.current = undefined;
+    setRecovering(false);
+    return () => recovery.current?.abort();
+  }, [positionKey, scope]);
+  const setJournalPage = (next: typeof position) => {
+    positionRef.current = next;
+    setPage(next);
+    storeJournalPosition(positionKey, next);
+  };
   const activeRecordType = useRef(recordType); activeRecordType.current = recordType;
   const [draft, setDraft] = useState(() => initialDraft(account)); const [editing, setEditing] = useState<RecordItem>(); const [deleting, setDeleting] = useState<RecordItem>(); const [moving, setMoving] = useState<RecordItem>(); const [moveDate, setMoveDate] = useState(""); const [moveAnchor, setMoveAnchor] = useState(""); const [movePosition, setMovePosition] = useState<"before" | "after">("before"); const [createdCategory, setCreatedCategory] = useState<Category>(); const [newCategory, setNewCategory] = useState(false); const [newName, setNewName] = useState(""); const [newParent, setNewParent] = useState(""); const [manual, setManual] = useState(false); const [error, setError] = useState(""); const [journalError, setJournalError] = useState("");
   useEffect(() => { if (!composing && !editing && params.has("compose")) { const timer = window.setTimeout(() => { const next = new URLSearchParams(compositionReturn.current); setParams(next, { replace: true }); }, 0); return () => window.clearTimeout(timer); } }, [composing, editing, params, setParams]);
@@ -63,7 +86,6 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
     if (!editing || editing.record_type !== recordType) setDraft((current) => ({ ...current, category: "" }));
     setNewParent("");
   }, [recordType]);
-  useEffect(() => { setCursor(undefined); setHistory([]); }, [params.toString(), p.record_sort, p.record_sort_direction, desktopRevision]);
   const typeFilter = params.get("type") === "expense" || params.get("type") === "income" ? params.get("type") as RecordType : "all";
   const filters: RecordFilters = { record_type: typeFilter, sort: p.record_sort, direction: p.record_sort_direction, ...(cursor ? { cursor } : {}), ...(params.get("from") ? { date_from: params.get("from")! } : {}), ...(params.get("to") ? { date_to: params.get("to")! } : {}), ...(params.get("description") ? { description: params.get("description")! } : {}), ...(params.get("currency") ? { currency: params.get("currency")! } : {}), ...(params.get("created_from") ? { created_from: params.get("created_from")! } : {}), ...(params.get("created_to") ? { created_to: params.get("created_to")! } : {}), ...(params.get("min") ? { amount_min: params.get("min")! } : {}), ...(params.get("max") ? { amount_max: params.get("max")! } : {}), ...(params.get("category") ? { category_id: Number(params.get("category")), subtree: params.get("subtree") !== "false" } : {}) };
   const journal = useQuery({ queryKey: ["records", filters], queryFn: () => listRecords(filters), placeholderData: keepPreviousData });
@@ -77,13 +99,12 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
       if (value) next.set(key, value);
       else next.delete(key);
     }
-    setCursor(undefined);
-    setHistory([]);
+    restoreScroll.current = true;
     setParams(next, { replace: true });
   };
   const sortUpdate = useMutation({
     mutationFn: (preferences: Sort) => updateAccount({ preferences }, account),
-    onSuccess: (next) => { setCursor(undefined); setHistory([]); onAccountChange(next); setSortDraft(undefined); },
+    onSuccess: (next) => { onAccountChange(next); setSortDraft(undefined); },
     onError: (e) => setJournalError(e.message),
   });
   const exportMutation = useMutation({ mutationFn: () => {
@@ -117,7 +138,7 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
   const quote = useQuery({ queryKey: ["rateQuote", draft.currency, iso, p.main_currency], queryFn: () => getExchangeQuote(draft.currency, iso!), enabled: Boolean(needsQuote && iso && !manual), retry: false });
   const rateUnavailable = Boolean(needsQuote && quote.error && !manual);
   const initialRate = draft.manualRate || localizeDecimal(editing && draft.currency === editing.currency ? editing.conversion.rate : quote.data?.observation.rate ?? "", p.language);
-  const refresh = async () => { setCursor(undefined); setHistory([]); await Promise.all(["records", "categories", "categoryTree", "breakdown", "series", "overview"].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))); };
+  const refresh = async () => { await Promise.all(["records", "categories", "categoryTree", "breakdown", "series", "overview"].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))); };
   const save = useMutation({ mutationFn: async () => {
     if (!draft.category || !options.some(({ category }) => category.id === Number(draft.category)) || !amount || !iso) throw new Error(t("Check the category, amount, and date.", "Проверьте категорию, сумму и дату."));
     if (draft.description.length > 128) throw new Error(t("Description is too long.", "Описание слишком длинное."));
@@ -137,6 +158,36 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
   const reloadDelete = async () => { if (!deleting) return; try { const current = await getRecord(deleting.id); setDeleting(current); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Request failed."); } };
   const reload = async () => { if (!editing) return; try { setEditing(await getRecord(editing.id)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Request failed."); } };
   const showForm = (composing || Boolean(editing)) && !moving;
+  const showingJournal = !showForm && !moving && !showImport && !showFilters && !sortDraft && !exportView;
+  const scrollToAnchor = useRef(false);
+  useEffect(() => {
+    if (!showingJournal || journal.isPending || journal.isPlaceholderData || journal.isError || recovering) return;
+    const remember = () => {
+      const visible = Array.from(document.querySelectorAll<HTMLElement>("[data-journal-record]"))
+        .find((row) => row.getBoundingClientRect().bottom > 0);
+      const anchor = visible ? Number(visible.dataset.journalRecord) : records[0]?.id;
+      positionRef.current = { ...positionRef.current, anchor, scroll: window.scrollY };
+      storeJournalPosition(positionKey, positionRef.current);
+    };
+    const frame = requestAnimationFrame(() => {
+      if (restoreScroll.current) {
+        restoreScroll.current = false;
+        const current = positionRef.current;
+        const anchor = scrollToAnchor.current && current.anchor
+          ? document.querySelector<HTMLElement>(`[data-journal-record="${current.anchor}"]`)
+          : null;
+        scrollToAnchor.current = false;
+        if (anchor) anchor.scrollIntoView?.({ block: "start" });
+        else if (window.scrollY !== current.scroll) window.scrollTo(0, current.scroll);
+      }
+      remember();
+      window.addEventListener("scroll", remember, { passive: true });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", remember);
+    };
+  }, [showingJournal, journal.isPending, journal.isPlaceholderData, journal.isError, journal.data, positionKey, scope, recovering]);
   const closeForm = () => { if (save.isPending) return; const original = initialDraft(account, editing); const dirty = JSON.stringify(draft) !== JSON.stringify(original) || newCategory; if (dirty) { setConfirmDiscard(true); return; } discardForm(); };
   const discardForm = () => { setEditing(undefined); setComposing(false); setNewCategory(false); setPicker(undefined); setRateDraft(undefined); setConfirmDiscard(false); setDraft(initialDraft(account)); setManual(false); setError(""); setAttempted(false); };
   useEffect(() => {
@@ -155,6 +206,7 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
   }, [location.key]);
   const dirty = (composing || Boolean(editing)) && (save.isPending || JSON.stringify(draft) !== JSON.stringify(initialDraft(account, editing)) || newCategory);
   const openComposition = () => {
+    restoreScroll.current = true;
     setEditing(undefined);
     setDraft(initialDraft(account));
     setComposing(true);
@@ -163,6 +215,8 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
     setAttempted(false);
   };
   const openEdit = (record: RecordItem) => {
+    restoreScroll.current = true;
+    positionRef.current = { ...positionRef.current, anchor: positionRef.current.anchor ?? record.id, scroll: window.scrollY };
     setComposing(false);
     setEditing(record);
     onRecordTypeChange(record.record_type);
@@ -205,12 +259,39 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
   ].filter(({ visible }) => visible);
   const activeFilters = filterChips.length > 0 || Boolean(filters.description) || typeFilter !== "all";
   const clearFilters = () => applyFilters(Object.fromEntries(journalFilterKeys.map((key) => [key, ""])));
-  const retryJournal = () => {
-    if (cursor) {
-      setCursor(undefined);
-      setHistory([]);
-      void queryClient.invalidateQueries({ queryKey: ["records"] });
-    } else void journal.refetch();
+  const recoverPage = async () => {
+    recovery.current?.abort();
+    const controller = new AbortController();
+    recovery.current = controller;
+    const current = positionRef.current;
+    setRecovering(true);
+    try {
+      const found = current.anchor ? await findJournalPage(filters, current.anchor, controller.signal) : undefined;
+      if (controller.signal.aborted) return;
+      if (found) queryClient.setQueryData(["records", found.query], found.page);
+      restoreScroll.current = true;
+      scrollToAnchor.current = Boolean(found);
+      setJournalPage(found ? { ...current, cursor: found.cursor, previous: found.previous }
+        : { scope, previous: [], scroll: 0 });
+      if (!found) void queryClient.invalidateQueries({ queryKey: ["records"], refetchType: "none" });
+    } catch {
+      if (!controller.signal.aborted) setJournalPage({ scope, previous: [], scroll: 0 });
+    } finally {
+      if (!controller.signal.aborted) setRecovering(false);
+    }
+  };
+  useEffect(() => {
+    const error = journal.error;
+    const attempt = `${scope}:${cursor}`;
+    if (!cursor || recoveryKey.current === attempt || !(error instanceof APIError) ||
+        !["VALIDATION_ERROR", "DESKTOP_CURSOR_CHANGED"].includes(error.code)) return;
+    recoveryKey.current = attempt;
+    void recoverPage();
+  }, [journal.error, cursor, scope]);
+  const retryJournal = () => { if (cursor) void recoverPage(); else void journal.refetch(); };
+  const changePage = (next: string | undefined, previous: (string | null)[]) => {
+    restoreScroll.current = true;
+    setJournalPage({ scope, cursor: next, previous, scroll: 0 });
   };
 
   if (showImport) return <div className="ob-record-subpage ob-record-screen">
@@ -486,7 +567,7 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
       <h2>{t("Loading transactions", "Загрузка операций")}</h2>
       <div className="ob-record-skeleton" aria-hidden="true"><span /><span /><span /><span /></div>
     </section>}
-    {journal.error && <section className="ob-card ob-journal-panel ob-journal-state">
+    {journal.error && !recovering && <section className="ob-card ob-journal-panel ob-journal-state">
       <h2>{t("Could not load data", "Не удалось загрузить данные")}</h2>
       <div className="ob-record-error-notice" role="alert">{journal.error.message}</div>
       <Button className="ob-button-filled" onPress={retryJournal}>{t("Retry", "Повторить")}</Button>
@@ -534,7 +615,7 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
             <time dateTime={record.occurred_on}>{date}</time>
             {ru && <span className="ob-journal-weekday"> · {russianWeekday.format(new Date(`${record.occurred_on}T00:00:00Z`))}</span>}
           </h2>}
-          <div className="ob-journal-row">
+          <div className="ob-journal-row" data-journal-record={record.id}>
             {p.record_sort === "occurred_on" && <AriaButton slot="drag" className="ob-journal-drag" isDisabled={journal.isPlaceholderData || moveMutation.isPending} aria-label={t(`Move ${record.category.name}`, `Переместить ${record.category.name}`)}><span aria-hidden="true" /></AriaButton>}
             <AriaButton className="ob-journal-row-action" aria-label={`${t("Edit", "Изменить")} · ${record.category.name} · ${signedAmount(record)}`} onPress={() => openEdit(record)}>
               <span className={`ob-journal-type ${record.record_type}`} aria-hidden="true"><span className={`ob-journal-icon ob-journal-icon-${record.record_type === "income" ? "income" : "receipt"}`} /></span>
@@ -554,8 +635,10 @@ function RecordManagerContent({ categories, recordType, account, onAccountChange
       })}
     </GridList>}
     {(history.length > 0 || journal.data?.next_cursor) && <div className="ob-record-actions">
-      <Button isDisabled={!history.length} onPress={() => { const previous = history[history.length - 1]; setHistory(history.slice(0, -1)); setCursor(previous); }}>{t("Previous", "Назад")}</Button>
-      <Button isDisabled={!journal.data?.next_cursor} onPress={() => { if (journal.data?.next_cursor) { setHistory([...history, cursor]); setCursor(journal.data.next_cursor); } }}>{t("Next", "Далее")}</Button>
+      <Button isDisabled={!history.length || recovering} onPress={() => changePage(history.at(-1) ?? undefined, history.slice(0, -1))}>{t("Previous", "Назад")}</Button>
+      <Button isDisabled={!journal.data?.next_cursor || recovering || journal.isPlaceholderData} onPress={() => {
+        if (journal.data?.next_cursor) changePage(journal.data.next_cursor, [...history, cursor ?? null]);
+      }}>{t("Next", "Далее")}</Button>
     </div>}
   </section>;
 }
