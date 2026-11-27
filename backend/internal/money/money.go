@@ -10,6 +10,7 @@ import (
 
 // Precision identifies supported ISO currencies and their minor-unit precision.
 func Precision(code string) (int, bool) {
+	// Each currency's scale determines how many minor units make up one major unit.
 	switch code {
 	case "BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND":
 		return 3, true
@@ -24,9 +25,11 @@ func pow10(n int) *big.Int { return new(big.Int).Exp(big.NewInt(10), big.NewInt(
 
 // ParseUnits parses a nonnegative plain decimal, enforcing scale and a 38-digit minor-unit limit.
 func ParseUnits(value string, scale int, positive bool) (*big.Int, error) {
+	// A zero scale handles currencies such as JPY, whose amounts have no fractional digits.
 	if value == "" || scale < 0 || scale > 18 {
 		return nil, fmt.Errorf("invalid decimal")
 	}
+	// Require a whole-number part even for amounts below one unit, such as 0.50.
 	parts := strings.Split(value, ".")
 	if len(parts) > 2 || parts[0] == "" {
 		return nil, fmt.Errorf("invalid decimal")
@@ -38,6 +41,7 @@ func ParseUnits(value string, scale int, positive bool) (*big.Int, error) {
 			return nil, fmt.Errorf("invalid precision")
 		}
 		if len(frac) > scale {
+			// Extra trailing zeros can be discarded without changing the amount.
 			if strings.Trim(frac[scale:], "0") != "" {
 				return nil, fmt.Errorf("invalid precision")
 			}
@@ -51,14 +55,17 @@ func ParseUnits(value string, scale int, positive bool) (*big.Int, error) {
 			}
 		}
 	}
+	// Pad the fractional part to the currency scale before joining it to the whole part.
 	digits := strings.TrimLeft(parts[0]+frac+strings.Repeat("0", scale-len(frac)), "0")
 	if digits == "" {
 		digits = "0"
 	}
+	// The minor-unit limit matches the precision of the PostgreSQL amount column.
 	if len(digits) > 38 {
 		return nil, fmt.Errorf("amount exceeds 38 minor-unit digits")
 	}
 	n, ok := new(big.Int).SetString(digits, 10)
+	// Transaction amounts and rates require a positive value. Other callers can accept zero.
 	if !ok || positive && n.Sign() == 0 {
 		return nil, fmt.Errorf("amount must be positive")
 	}
@@ -67,6 +74,7 @@ func ParseUnits(value string, scale int, positive bool) (*big.Int, error) {
 func FormatUnits(n *big.Int, scale int) string {
 	digits := n.String()
 	sign := ""
+	// Keep the sign out of the digit count used to place the decimal point.
 	if strings.HasPrefix(digits, "-") {
 		sign = "-"
 		digits = digits[1:]
@@ -74,6 +82,7 @@ func FormatUnits(n *big.Int, scale int) string {
 	if scale == 0 {
 		return sign + digits
 	}
+	// Leave at least one digit to the left of the decimal point, as in 0.05.
 	if len(digits) <= scale {
 		digits = strings.Repeat("0", scale-len(digits)+1) + digits
 	}
@@ -82,6 +91,7 @@ func FormatUnits(n *big.Int, scale int) string {
 
 // Convert rounds each operation independently to target minor units, ties to even.
 func Convert(amount, source, target, rate string) (string, error) {
+	// The source scale determines how to read the amount and the target scale sets the result units.
 	sp, ok := Precision(source)
 	if !ok {
 		return "", fmt.Errorf("unsupported source currency")
@@ -94,11 +104,13 @@ func Convert(amount, source, target, rate string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// The exchange rate has its own decimal precision independent of either currency.
 	parts := strings.Split(rate, ".")
 	scale := 0
 	if len(parts) == 2 {
 		scale = len(parts[1])
 	}
+	// Scale the rate by 10^scale to form an exact fraction before rounding.
 	r, err := ParseUnits(rate, scale, true)
 	if err != nil {
 		return "", err
@@ -107,8 +119,10 @@ func Convert(amount, source, target, rate string) (string, error) {
 	numerator.Mul(numerator, pow10(tp))
 	denominator := pow10(sp + scale)
 	quotient, remainder := new(big.Int).QuoRem(numerator, denominator, new(big.Int))
+	// Compare twice the remainder with the denominator to locate the halfway point exactly.
 	twice := new(big.Int).Lsh(remainder, 1)
 	cmp := twice.Cmp(denominator)
+	// At the halfway point, increase an odd quotient to reach the adjacent even value.
 	if cmp > 0 || cmp == 0 && quotient.Bit(0) == 1 {
 		quotient.Add(quotient, big.NewInt(1))
 	}
