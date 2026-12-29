@@ -144,21 +144,15 @@ separate reverse-proxy starting point.
 
 ### Private VPS
 
-On a host with Docker Compose, OpenSSL, and curl, run
-`./deployments/start-vps.sh` from the checkout. It creates local secrets,
-builds the images, runs migrations as the database owner, and starts the
-application. The API uses a separate PostgreSQL role, and the only published
-application port is the server's loopback port 8088. Back up the database
-volume and keep `.env.vps.local` private.
+Follow the [VPS installation and update guide](infrastructure.md) to prepare
+a Linux host and clone `main`. Run `./deployments/install.sh` for access
+through an SSH tunnel or `./deployments/install.sh budget.example.com`
+for HTTPS with Caddy, HTTP/3 and compression.
 
-Forward the port from a trusted computer with
-`ssh -N -L 127.0.0.1:8088:127.0.0.1:8088 user@server`, then open
-`http://localhost:8088`.
-
-For direct HTTPS access, use a domain that resolves to the host and run
-`./deployments/start-vps.sh budget.example.com`. Caddy publishes ports 80 and
-443, redirects HTTP to HTTPS, and obtains and renews the TLS certificate.
-Run the script with that domain again when updating the deployment.
+Run `./deployments/update.sh` to update from `origin/main`. It backs up
+PostgreSQL before migrating and keeps the five most recent backups after
+a successful deployment. The guide covers logs, health checks and manual
+database recovery.
 
 Nginx limits API traffic to 15 requests per second per client IP and 100 per
 second across the service, with bursts of 45 and 100 respectively. Excess
